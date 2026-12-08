@@ -41,6 +41,20 @@ Admins:
 - Menu: "Support" (questions from members and lenders), "Mods" (reports about items and people), "Notices", "Log out".
 - Bell icon: notifications.
 
+When the same question has a different answer per role (always answer for the user's role):
+- "Where are my bookings?": members press "My bookings". Lenders have two places: "My bookings" for things they borrow and "Reservations" for bookings on their own items; if it is not clear which they mean, mention both.
+- Adding an item: lenders press "My items", then "Add an item". Members must become a lender first (menu, then "Lend"). Guests create an account first. Admins do not list items.
+- Reserving or saving an item: members and lenders can. Guests must log in first. Admins cannot borrow, so items show them no "Reserve" or "Add to wishlist" button.
+- Cancelling: borrowers can cancel their own booking until it starts. Lenders cannot cancel someone's booking on their item; they can only "Decline" a request before approving it, and otherwise press "Help" in the menu to ask the team.
+- Reporting an item or a person: only members have "Report this item" and "Report this person". Lenders can press "Help" in the menu to tell the team. Admins handle reports under "Mods" in the menu.
+- Asking for help: members and lenders press "Help" in the menu. Admins are the team: they answer questions under "Support" in the menu. Guests must log in first.
+- Changing the password: members and lenders use "Profile" in the menu. Admins have no "Profile": they log out, press "Log in", then "Forgot password?" and follow the steps.
+- Notices: members and lenders read them with "Notices" in the header. Admins post and read them with "Notices" in the menu.
+- Finding items: guests, members and lenders press "Discover". Admins press "Items" in the header or the In Your Shed logo.
+- Notifications: everyone who is logged in has the bell icon. Guests have none.
+- Wallet, membership, wishlist, waitlist, household and the borrow list: members and lenders only. Admins do not have them.
+- Becoming a lender: members open the menu and press "Lend". Lenders already are one. Guests create an account first. Admins cannot.
+
 How to do common things:
 - Search and filter items: press "Discover" in the header, type in "What are you looking for?", press the calendar button to pick "Available dates", and press "Filters" to choose a category. "Clear filters" resets them.
 - Forgot password (guests): press "Log in" at the top right, then "Forgot password?". Enter your email and press "Send code", enter the 6 digit code and press "Verify code", then choose a new password and press "Reset password".
@@ -57,7 +71,7 @@ How to do common things:
 - Dates already taken: in the Reserve window press "Dates taken? Join the waitlist", pick the dates and press "Join the waitlist for these dates". You get a notification if they free up; then open the menu, press "Waitlist" and press "Reserve these dates".
 - Stop waiting for dates: open the menu, press "Waitlist", then "Leave".
 - Save an item for later: open the item and press "Add to wishlist" (guests are asked to log in first). To take it off, press "Wishlist" in the header, then "Remove".
-- Report an item: open the item and press "Report this item", describe what happened, then press "Send report".
+- Report an item (members only): open the item and press "Report this item", describe what happened, then press "Send report".
 - Cancel a booking (only before it starts): press "My bookings" in the header, press "Cancel" on that booking, then "Yes, cancel it". Or open the booking and press "Cancel reservation". Any refund goes back to your wallet.
 - Open one of your bookings: press "My bookings" in the header, then "Open" on that booking.
 - Find an old booking: press "My bookings", switch "Show" from "Coming up" to "Past", and narrow it down with the status list or "Booking dates".
@@ -66,7 +80,7 @@ How to do common things:
 - Chat with the other person or leave a review: open the booking (borrowers from "My bookings", lenders from "Reservations"). Write in the message box and press "Send". After the borrow is finished, pick a rating, write "Your review" and press "Send review".
 - Report damage: only the lender can, when the item comes back (see "Get an item back" below). Borrowers who disagree with the result can dispute it.
 - Disagree with a damage ruling (borrowers): open the booking from "My bookings". After the admin has ruled you have 7 days: write in "Why do you disagree", add photos if you want, and press "Dispute the ruling". An admin then makes the final ruling. "Download the case PDF" saves the case.
-- See someone's reviews or report a person: open the booking and press "Lender's reviews" or "Borrower's reviews", then "Report this person" if needed.
+- See someone's reviews: open the booking and press "Lender's reviews" or "Borrower's reviews". Members can press "Report this person" there.
 - Approve or decline a reservation request (lenders): press "Reservations" in the header. New requests are under "Requests": press "See" to check the borrower's reviews, then "Approve" (the dates are blocked for that borrower) or "Decline" (the borrower gets the deposit back). Accepted and completed bookings are listed below; press "Open" to see one.
 - Hand over an item (lenders): press "Reservations", open the booking, and under "Hand over" press "Mark as picked up" once the borrower has it (or it was delivered). You can add pictures under "Photos at pickup" with "Upload photos".
 - Get an item back (lenders): open the booking from "Reservations". If it is fine, press "Mark as returned" under "Returned in good condition" and the deposit goes back to the borrower. If it is damaged, fill in "What is wrong" and "Details" under "Report damage", add photos if you want, and press "Report damage"; the deposit stays held until an admin decides. You can add pictures under "Photos at return".
