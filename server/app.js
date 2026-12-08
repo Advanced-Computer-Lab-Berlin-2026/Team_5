@@ -36,6 +36,7 @@ import adminDamageReportRoutes from './routes/adminDamageReports.js';
 import damageReportRoutes from './routes/damageReports.js';
 import membershipTierRoutes from './routes/membershipTiers.js';
 import membershipRoutes from './routes/membership.js';
+import chatbotRoutes from './routes/chatbot.js';
 
 const app = express();
 
@@ -89,6 +90,7 @@ app.use('/api/damage-reports', damageReportRoutes);
 
 app.use('/api/membership-tiers', membershipTierRoutes);
 app.use('/api/membership', membershipRoutes);
+app.use('/api/chatbot', chatbotRoutes);
 
 
 // Keep These at the end for fallback errors

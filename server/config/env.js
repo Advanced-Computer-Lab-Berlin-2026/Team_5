@@ -80,5 +80,7 @@ export const env = {
   notifySmtpUser: NOTIFY_SMTP_USER,
   notifySmtpPass: NOTIFY_SMTP_PASS,
   stripeSecretKey: STRIPE_SECRET_KEY,
-  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET
+  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+  ollamaUrl: process.env.OLLAMA_URL || 'http://localhost:11434',
+  chatbotModel: process.env.CHATBOT_MODEL || 'qwen3.5:4b'
 };

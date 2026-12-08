@@ -62,3 +62,9 @@ export function requireRole(...allowedRoles) {
         next();
     };
 }
+
+// Like requireAuth, but guests without a login cookie get through without req.user
+export async function optionalAuth(req, res, next) {
+    if (!getAccessToken(req)) return next();
+    return requireAuth(req, res, next);
+}
