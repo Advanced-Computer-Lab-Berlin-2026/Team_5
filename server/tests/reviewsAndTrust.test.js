@@ -129,7 +129,9 @@ describe('GET /api/reviews/users/:username & GET /api/reviews/me', () => {
         expect(res.body.reviews[0].rating).toBe(5);
     });
 
-    it('returns reviews given and received for the logged-in user (200)', async () => {
+    it('returns the trust score and reviews for the logged-in user (200)', async () => {
+        const select = vi.fn().mockResolvedValue({ trustScore: 0 });
+        const findUser = vi.spyOn(User, 'findById').mockReturnValue({ select });
         vi.spyOn(Reservation, 'find').mockReturnValue({
             sort: vi.fn().mockReturnValue({
                 lean: vi.fn().mockResolvedValue([
@@ -152,6 +154,9 @@ describe('GET /api/reviews/users/:username & GET /api/reviews/me', () => {
         const res = await request(app).get('/api/reviews/me').set('Origin', ORIGIN);
 
         expect(res.status).toBe(200);
+        expect(findUser).toHaveBeenCalledWith('borrower1');
+        expect(select).toHaveBeenCalledWith('trustScore');
+        expect(res.body.trustScore).toBe(0);
         expect(res.body.given).toHaveLength(1);
         expect(res.body.received).toHaveLength(1);
     });

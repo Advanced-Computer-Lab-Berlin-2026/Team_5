@@ -51,6 +51,22 @@ beforeEach(() => {
 
 describe('searchUsers', () => {
 
+  it('includes literal username matches alongside name matches without duplicate accounts', async () => {
+    req.query = { name: 'Ali.*', username: '  Ali.*  ' };
+    User.aggregate.mockResolvedValue([mockUsers[0]]);
+    User.find.mockResolvedValue(mockUsers);
+
+    await searchUsers(req, res);
+
+    expect(User.find).toHaveBeenCalledExactlyOnceWith(
+      { role: { $in: ['member', 'lender'] }, username: { $regex: 'Ali\\.\\*', $options: 'i' } },
+      expect.objectContaining({ username: 1 }),
+      { sort: { username: 1, _id: 1 }, lean: true }
+    );
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({ users: mockUsers });
+  });
+
   it('should return matching users with status 200', async () => {
     await searchUsers(req, res);
 

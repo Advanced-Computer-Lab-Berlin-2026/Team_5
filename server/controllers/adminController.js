@@ -148,6 +148,15 @@ const userSearchFields = {
     suspended: 1
 };
 
+function findUsersByLiteral(field, value) {
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return User.find(
+        { ...searchableUserRoles, [field]: { $regex: escaped, $options: 'i' } },
+        userSearchFields,
+        { sort: { [field]: 1, _id: 1 }, lean: true }
+    );
+}
+
 async function findUsersByName(name) {
     try {
         return await User.aggregate([
@@ -169,24 +178,28 @@ async function findUsersByName(name) {
     } catch (error) {
         const unsupportedStage = error.code === 40324 && error.message?.includes("'$search'");
         if (error.code !== 31082 && error.codeName !== 'SearchNotEnabled' && !unsupportedStage) throw error;
-        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        return User.find(
-            { ...searchableUserRoles, 'profile.name': { $regex: escaped, $options: 'i' } },
-            userSearchFields,
-            { sort: { 'profile.name': 1, _id: 1 }, lean: true }
-        );
+        return findUsersByLiteral('profile.name', name);
     }
 }
 
 async function searchUsers(req,res){
     try {
-        const { name } = req.query;
+        const { name, username } = req.query;
         if (typeof name !== 'string' || !name.trim()) {
             return res.status(400).json({
                 error: 'Name must be a non-empty string.'
             });
         }
-        const users = await findUsersByName(name.trim());
+        if (username !== undefined && (typeof username !== 'string' || !username.trim())) {
+            return res.status(400).json({ error: 'Username must be a non-empty string.' });
+        }
+        const [nameMatches, usernameMatches] = await Promise.all([
+            findUsersByName(name.trim()),
+            username === undefined ? [] : findUsersByLiteral('username', username.trim())
+        ]);
+        const usersById = new Map(nameMatches.map(user => [String(user._id), user]));
+        for (const user of usernameMatches) usersById.set(String(user._id), user);
+        const users = [...usersById.values()];
         res.status(200).json({ users });
     } catch (error) {
         console.error('Error searching users:', error);

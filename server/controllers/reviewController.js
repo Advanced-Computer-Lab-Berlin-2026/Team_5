@@ -179,17 +179,20 @@ export async function getUserTrustAndReviews(req, res, next) {
 export async function getMyReviews(req, res, next) {
     try {
         const userId = req.user.id;
-        const reservations = await Reservation.find({
-            status: 'completed',
-            $or: [{ borrower: userId }, { lender: userId }]
-        })
-            .sort({ updatedAt: -1 })
-            .lean();
+        const [user, reservations] = await Promise.all([
+            User.findById(userId).select('trustScore'),
+            Reservation.find({
+                status: 'completed',
+                $or: [{ borrower: userId }, { lender: userId }]
+            })
+                .sort({ updatedAt: -1 })
+                .lean()
+        ]);
 
         const given = reservations.map((r) => formatGivenReview(r, userId)).filter(Boolean);
         const received = reservations.map((r) => formatReceivedReview(r, userId)).filter(Boolean);
 
-        return res.status(200).json({ given, received });
+        return res.status(200).json({ trustScore: user?.trustScore ?? null, given, received });
     } catch (error) {
         next(error);
     }
