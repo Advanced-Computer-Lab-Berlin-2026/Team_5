@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { changePassword } from '../api/auth.js';
 import { updateProfile } from '../api/profile.js';
+import { getMyReviews } from '../api/reviews.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useAction } from '../hooks/useAction.js';
+import { useAsync } from '../hooks/useAsync.js';
 import { Button, FormField, Icon, Message, PageHeader } from '../components';
 import TiltedCard from '../components/TiltedCard.jsx';
 import { MyReviewsCard, ReferralCard } from '../components/ProfileExtras.jsx';
@@ -27,6 +29,8 @@ export default function ProfilePage() {
     const { user, role } = useAuth();
     const { pending, error, success, run } = useAction();
     const password = useAction();
+    const reviews = useAsync(getMyReviews, [user.username]);
+    const trustScore = reviews.data?.trustScore;
     const [color] = useState(() => COLORS[Math.floor(Math.random() * COLORS.length)]);
     const [phoneNumber, setPhoneNumber] = useState('');
     const [homeAddress, setHomeAddress] = useState('');
@@ -65,6 +69,10 @@ export default function ProfilePage() {
                         <h2 className={styles.name}>{user.name}</h2>
                         <p className={styles.line}>@{user.username}</p>
                         <p className={styles.line}>{user.email}</p>
+                        <div className={styles.trustScore}>
+                            <span>Trust score</span>
+                            <strong>{reviews.loading ? 'Loading…' : trustScore == null ? 'Unavailable' : `${trustScore} / 100`}</strong>
+                        </div>
                     </div>
                 </TiltedCard>
 
@@ -106,7 +114,7 @@ export default function ProfilePage() {
 
             <div className={styles.extras}>
                 <ReferralCard />
-                <MyReviewsCard />
+                <MyReviewsCard data={reviews.data} error={reviews.error} />
             </div>
         </>
     );

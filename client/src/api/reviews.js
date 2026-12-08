@@ -9,7 +9,7 @@ export const reviewLender = (id, { rating, review }) => request(forReservation(i
 // ...and the lender reviews the borrower.
 export const reviewBorrower = (id, { rating, review }) => request(forReservation(id, 'borrower'), { method: 'POST', body: { rating, review } });
 
-// { given: [{ reservationId, targetUser, targetRole, rating, review, date }], received: [{ reservationId, role, reviewer, rating, review, date }] }
+// { trustScore, given: [{ reservationId, targetUser, targetRole, rating, review, date }], received: [{ reservationId, role, reviewer, rating, review, date }] }
 export const getMyReviews = () => request(`${BASE}/me`);
 
 // someone's trust score and the reviews they received: { user: { username, name, role, trustScore }, reviews: [...] }

@@ -12,6 +12,18 @@
 .role { padding: 2px var(--space-2); border: 1px solid currentColor; border-radius: 999px; font-size: var(--font-size-small); text-transform: capitalize; opacity: 0.9; }
 .name { margin-top: var(--space-4); font-size: 1.5rem; overflow-wrap: anywhere; }
 .line { font-size: var(--font-size-small); opacity: 0.85; overflow-wrap: anywhere; }
+.trustScore {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid currentColor;
+    border-radius: var(--radius-card);
+}
+.trustScore strong { font-size: 1.25rem; }
 /* both sides of the flip card are forms on the surface color */
 .section { justify-content: flex-start; gap: var(--space-3); min-width: 0; background: var(--color-surface); color: var(--color-text); border: var(--border-muted); }
 .footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: auto; padding-top: var(--space-3); }

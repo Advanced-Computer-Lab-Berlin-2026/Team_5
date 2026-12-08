@@ -7,7 +7,6 @@ import styles from './AdminUsersPage.module.css';
 import { Button, DetailList, Message, PageHeader, SearchField, Select, Spinner, Table } from '../components';
 
 export default function AdminUsersPage() {
-    // the name that was actually searched for; empty means "show everyone"
     const [query, setQuery] = useState('');
     const [role, setRole] = useState('');
     const [selected, setSelected] = useState('');
@@ -35,7 +34,7 @@ export default function AdminUsersPage() {
             <PageHeader title="Community members" />
             <div className={styles.filters}>
                 <Select name="userRole" aria-label="Account type" value={role} options={[{ value: '', label: 'Members and lenders' }, { value: 'admin', label: 'Administrators' }]} onChange={event => { setRole(event.target.value); setQuery(''); setSelected(''); }} />
-                {!role && <SearchField label="Search users by name" placeholder="Search by name" onSearch={setQuery} />}
+                {!role && <SearchField label="Search users by username or name" placeholder="Search by username or name" onSearch={setQuery} />}
             </div>
             {loading && <Spinner />}
             <Message type="error">{error || action.error}</Message>

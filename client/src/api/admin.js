@@ -2,8 +2,9 @@ import { request } from './client.js';
 
 export const listUsers = role => request('/api/admin/users', { query: { role } });
 
-// Needs MongoDB Atlas Search; on a plain local MongoDB the server answers with an error.
-export const searchUsers = (name) => request('/api/admin/users/search', { query: { name } });
+export const searchUsers = (query) => request('/api/admin/users/search', {
+    query: { name: query, username: query }
+});
 
 export const getUser = (id) => request(`/api/admin/users/${encodeURIComponent(id)}`);
 

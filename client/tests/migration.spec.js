@@ -100,12 +100,13 @@ test('registration submits all required fields and signs the member in', async (
     expect(calls.find(call => call.path === '/api/auth/register').body).toEqual({ username: 'alex', name: 'Alex Example', email: 'alex@example.com', password: 'Password1', phoneNumber: '+491701234567', homeAddress: 'Example street 1' });
 });
 
-test('a guest can register and continue to the lender application', async ({ page }) => {
+test('a new member can open the lender application from settings', async ({ page }) => {
     await mockApi(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/');
-    await page.getByRole('link', { name: 'Apply to become a lender' }).click();
+    await page.goto('/register#account-access');
     await fillRegistration(page);
+    await page.getByRole('button', { name: 'Open settings menu' }).click();
+    await page.getByRole('link', { name: 'Become a lender', exact: true }).click();
     await expect(page).toHaveURL(/\/become-lender$/);
     await expect(page.getByRole('heading', { name: 'Become a lender', exact: true })).toBeVisible();
 });
@@ -386,12 +387,12 @@ test('search updates retain existing results and scroll position until the respo
     await expect(page.getByRole('searchbox')).toBeFocused();
 });
 
-test('guest introduction appears before the catalog and links to lender onboarding', async ({ page }) => {
+test('guest introduction appears before the catalog without a lender application link', async ({ page }) => {
     await mockApi(page);
     await page.goto('/login#guest-catalog');
     const intro = page.getByRole('region', { name: 'Guest introduction', exact: true });
     await expect(intro.getByRole('heading')).toBeVisible();
-    await expect(intro.getByRole('link', { name: 'Apply to become a lender' })).toHaveAttribute('href', '/register#account-access');
+    await expect(page.getByRole('link', { name: 'Apply to become a lender' })).toHaveCount(0);
     const introBox = await intro.boundingBox();
     const catalog = await page.getByRole('region', { name: 'Browse items' }).boundingBox();
     expect(introBox.y).toBeLessThan(catalog.y);

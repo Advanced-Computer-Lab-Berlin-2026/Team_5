@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { applyReferralCode, getMyReferrals } from '../api/referrals.js';
-import { getMyReviews } from '../api/reviews.js';
 import { useAction } from '../hooks/useAction.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { formatDate } from '../utils/format.js';
@@ -48,8 +47,7 @@ export function ReferralCard() {
 }
 
 // The reviews people left about you, and the ones you wrote, as two tabs.
-export function MyReviewsCard() {
-    const { data, error } = useAsync(getMyReviews);
+export function MyReviewsCard({ data, error }) {
     const [tab, setTab] = useState('received');
     const list = data?.[tab] ?? [];
     const average = data?.received?.length ? data.received.reduce((sum, review) => sum + review.rating, 0) / data.received.length : 0;
