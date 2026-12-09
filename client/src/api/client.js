@@ -92,6 +92,30 @@ export async function request(path, { method = 'GET', body, query, headers } = {
     return data;
 }
 
+// Like request, but for an answer sent as plain text in pieces (the help chat): onText gets each piece as it arrives.
+export async function requestText(path, { method = 'POST', body, onText }) {
+    let response = await send(path, { method, body });
+
+    if (response.status === 401 && !NO_REFRESH_PATHS.includes(path)) {
+        if (await refreshSession()) {
+            response = await send(path, { method, body });
+        } else {
+            onSessionExpired();
+        }
+    }
+
+    if (!response.ok) throw toError(response, await readBody(response));
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const text = decoder.decode(value, { stream: true });
+        if (text) onText(text);
+    }
+}
+
 // Fetches a file (CSV or PDF) and hands it to the browser as a download.
 export async function download(path, { query, filename } = {}) {
     let response = await send(path, { method: 'GET', query });

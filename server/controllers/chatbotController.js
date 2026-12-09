@@ -1,5 +1,5 @@
 import joi from 'joi';
-import { askChatbot } from '../services/chatbotService.js';
+import { streamChatbot } from '../services/chatbotService.js';
 
 const chatSchema = joi.object({
     messages: joi.array().items(joi.object({
@@ -11,6 +11,7 @@ const chatSchema = joi.object({
 });
 
 // POST /api/chatbot
+// Answers as plain text, sent piece by piece while the model writes it, so the first words show up quickly
 export async function chatWithBot(req, res, next) {
     try {
         const { value, error } = chatSchema.validate(req.body ?? {}, { stripUnknown: true });
@@ -23,15 +24,29 @@ export async function chatWithBot(req, res, next) {
             return res.status(400).json({ message: 'The last message must be your question' });
         }
 
-        let reply;
+        // if the user closes the chat or the page, Ollama stops writing the answer
+        const stop = new AbortController();
+        res.on('close', () => stop.abort());
+        const pieces = streamChatbot({ role: req.user?.role ?? 'guest', messages, page: value.page, signal: stop.signal });
+
+        // wait for the first words, so a failure can still be answered with a normal error
+        let first;
         try {
-            reply = await askChatbot({ role: req.user?.role ?? 'guest', messages, page: value.page });
+            first = await pieces.next();
         } catch (error) {
             console.error('Chatbot error:', error.message);
             return res.status(503).json({ message: 'The assistant is unavailable right now. Please try again later.' });
         }
 
-        return res.status(200).json({ reply });
+        res.status(200).type('text/plain; charset=utf-8').set('Cache-Control', 'no-cache');
+        if (!first.done) res.write(first.value);
+        try {
+            for await (const piece of pieces) res.write(piece);
+        } catch (error) {
+            // the answer already started, so the user keeps what arrived so far
+            if (!stop.signal.aborted) console.error('Chatbot error:', error.message);
+        }
+        return res.end();
     } catch (error) {
         next(error);
     }

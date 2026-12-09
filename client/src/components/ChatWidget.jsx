@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { sendChatMessage } from '../api/chatbot.js';
 import { Button } from './Button.jsx';
@@ -72,6 +72,8 @@ export function ChatWidget() {
     const [error, setError] = useState('');
     const [slow, setSlow] = useState(false);
 
+    const listRef = useRef(null);
+
     // a slow computer can need a minute for the first answer, so after 15 seconds the label says it is still coming
     useEffect(() => {
         if (!sending) return undefined;
@@ -79,7 +81,14 @@ export function ChatWidget() {
         return () => clearTimeout(timer);
     }, [sending]);
 
+    // keep the newest words in view while the answer is being written
+    useEffect(() => {
+        listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    }, [messages]);
+
     if (onEntryPage && !catalogInView) return null;
+
+    const answering = messages.at(-1)?.role === 'assistant';
 
     async function handleSend(event) {
         event.preventDefault();
@@ -92,15 +101,22 @@ export function ChatWidget() {
         setError('');
         setSlow(false);
         setSending(true);
+        let answer = '';
         try {
-            // the server accepts at most 20 messages, so only the latest part of a long chat is sent
-            const { reply } = await sendChatMessage(withQuestion.slice(-20), pageKind(pathname));
-            setMessages([...withQuestion, { role: 'assistant', content: reply }]);
+            // the server accepts at most 20 messages, so only the latest part of a long chat is sent.
+            // the answer arrives in pieces, and each piece is shown right away
+            await sendChatMessage(withQuestion.slice(-20), pageKind(pathname), piece => {
+                answer += piece;
+                setMessages([...withQuestion, { role: 'assistant', content: answer }]);
+            });
+            if (!answer.trim()) throw new Error('The assistant did not answer. Please try again.');
         } catch (err) {
-            // put the question back so the user can try again
             setError(err.message);
-            setMessages(messages);
-            setDraft(text);
+            // nothing arrived: put the question back so the user can try again
+            if (!answer.trim()) {
+                setMessages(messages);
+                setDraft(text);
+            }
         } finally {
             setSending(false);
         }
@@ -120,12 +136,13 @@ export function ChatWidget() {
                             <Icon name="close" />
                         </button>
                     </header>
-                    <div className={styles.messages} aria-live="polite">
+                    {/* aria-busy: screen readers wait for the whole answer instead of reading every piece */}
+                    <div ref={listRef} className={styles.messages} aria-live="polite" aria-busy={sending}>
                         {messages.length === 0 && <p className={styles.hint}>Hi! How can I help you today?</p>}
                         {messages.map((message, index) => (
                             <p key={index} className={message.role === 'user' ? styles.user : styles.bot}>{message.content}</p>
                         ))}
-                        {sending && <Spinner label={slow ? 'Still thinking… the first answer can take up to a minute.' : 'Thinking…'} />}
+                        {sending && !answering && <Spinner label={slow ? 'Still thinking… the first answer can take up to a minute.' : 'Thinking…'} />}
                     </div>
                     <form className={styles.form} onSubmit={handleSend}>
                         <Message type="error">{error}</Message>

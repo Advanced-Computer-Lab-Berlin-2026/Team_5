@@ -13,7 +13,7 @@ const GUEST = `This user is a guest (not logged in). Guests have no menu, bell o
 - Search and filter items: in the catalog, type in "What are you looking for?", press the calendar button to pick "Available dates", and press "Filters" to choose a category. "Clear filters" resets them.
 - On an item: "See the manual" opens its manual (it says "No manual" if there is none), and the details show the lender and their trust score.
 - Forgot password: on the log in card press "Forgot password?". Enter your email and press "Send code", enter the 6 digit code and press "Verify code", then choose a new password and press "Reset password".
-- Reserving, saving items to a wishlist and everything else need an account: log in or create one first.`;
+- Browsing, searching and opening items work without an account. An item's page has "Reserve" and "Add to wishlist", but both need an account: log in or create one first, then open the item again and press the button.`;
 
 // The guest's off-topic answer comes last, after the page steps, like every other role's
 const GUEST_OFF_TOPIC = 'When a question is not about using the app, answer exactly: "I can only help you find your way around In Your Shed. Is there something on the site I can help you find?"';
@@ -156,13 +156,14 @@ function systemPrompt(role, page) {
     return known === 'guest' ? `${guide}\n\n${roleLine}\n${guestPage(page)}\n${GUEST_OFF_TOPIC}` : `${guide}\n\n${roleLine}`;
 }
 
-async function callOllama(messages, extraOptions = {}) {
-    const response = await fetch(`${env.ollamaUrl}/api/chat`, {
+function callOllama(messages, { stream, options = {}, signal } = {}) {
+    return fetch(`${env.ollamaUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
             model: env.chatbotModel,
-            stream: false,
+            stream,
             think: false,
             // keep the model, and the guide it already read, in memory between questions
             keep_alive: '1h',
@@ -170,15 +171,18 @@ async function callOllama(messages, extraOptions = {}) {
             // num_batch: Ollama can only reuse what it read up to one batch before the end, so a small batch
             // means a new question re-reads about 128 tokens instead of 1024 (about 20 s instead of 70 s on a laptop).
             // both must stay the same in every call, or Ollama loads the model again
-            options: { num_ctx: 8192, num_batch: 128, ...extraOptions },
+            options: { num_ctx: 8192, num_batch: 128, ...options },
             messages,
         }),
     });
+}
 
-    if (!response.ok) throw new Error(`Ollama answered with status ${response.status}`);
-
-    const data = await response.json();
-    return data.message?.content?.trim() ?? '';
+// Ollama sends one JSON object per line, each with the next few words of the answer
+function textOfLine(line) {
+    if (!line.trim()) return '';
+    const data = JSON.parse(line);
+    if (data.error) throw new Error(`Ollama error: ${data.error}`);
+    return data.message?.content ?? '';
 }
 
 // Greetings, thanks and goodbyes need no model: answering them right away saves a long wait on a slow computer
@@ -193,17 +197,45 @@ function quickReply(text) {
     return QUICK_REPLIES.find(entry => entry.words.includes(plain))?.reply;
 }
 
-export async function askChatbot({ role, messages, page }) {
+// Gives the answer piece by piece while the model writes it, so the chat can show the first words right away.
+// signal stops Ollama when the user leaves before the answer is finished.
+export async function* streamChatbot({ role, messages, page, signal }) {
     const quick = quickReply(messages.at(-1)?.content ?? '');
-    if (quick) return quick;
-    return callOllama([{ role: 'system', content: systemPrompt(role, page) }, ...messages]);
+    if (quick) {
+        yield quick;
+        return;
+    }
+
+    const response = await callOllama([{ role: 'system', content: systemPrompt(role, page) }, ...messages], { stream: true, signal });
+    if (!response.ok) throw new Error(`Ollama answered with status ${response.status}`);
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let started = false;
+    for await (const bytes of response.body) {
+        buffer += decoder.decode(bytes, { stream: true });
+        // a line can arrive in two parts, so the unfinished last part waits for the next bytes
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) {
+            // the answer should not start with empty lines
+            const text = started ? textOfLine(line) : textOfLine(line).trimStart();
+            if (text) {
+                started = true;
+                yield text;
+            }
+        }
+    }
+    const last = started ? textOfLine(buffer) : textOfLine(buffer).trimStart();
+    if (last) yield last;
 }
 
 // Called once when the server starts: Ollama reads the members' guide (which lenders mostly share)
 // ahead of time, so the first real question does not wait minutes for it on a slow computer
 export async function warmUpChatbot() {
     try {
-        await callOllama([{ role: 'system', content: systemPrompt('member') }], { num_predict: 1 });
+        const response = await callOllama([{ role: 'system', content: systemPrompt('member') }], { stream: false, options: { num_predict: 1 } });
+        if (!response.ok) throw new Error(`Ollama answered with status ${response.status}`);
         console.log('Chatbot is ready');
     } catch (error) {
         console.log(`Chatbot warm-up skipped (is Ollama running?): ${error.message}`);

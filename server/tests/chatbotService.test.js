@@ -1,20 +1,39 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../config/env.js';
-import { askChatbot, warmUpChatbot } from '../services/chatbotService.js';
+import { streamChatbot, warmUpChatbot } from '../services/chatbotService.js';
 
 const messages = [{ role: 'user', content: 'Where is my wishlist?' }];
 
-// Replaces fetch so the tests never need Ollama running.
-function ollamaAnswers(status, body) {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: status < 400, status, json: async () => body });
+// How Ollama streams an answer: one JSON line per piece, then a last line saying it is done
+function ollamaLines(pieces) {
+    const lines = [...pieces.map(content => ({ message: { role: 'assistant', content }, done: false })), { done: true }];
+    return lines.map(line => `${JSON.stringify(line)}\n`).join('');
+}
+
+// Replaces fetch so the tests never need Ollama running. Every call gets a fresh answer.
+function ollamaStreams(...pieces) {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(ollamaLines(pieces)));
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
 }
 
+function ollamaFails(status, body) {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify(body), { status }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+}
+
+// The whole answer, put back together from its pieces
+async function ask(args) {
+    let text = '';
+    for await (const piece of streamChatbot(args)) text += piece;
+    return text;
+}
+
 // The guide a role gets, as sent to Ollama
 async function guideFor(role, page) {
-    const fetchMock = ollamaAnswers(200, { message: { content: 'ok' } });
-    await askChatbot({ role, messages, page });
+    const fetchMock = ollamaStreams('ok');
+    await ask({ role, messages, page });
     return JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
 }
 
@@ -23,26 +42,70 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-describe('askChatbot', () => {
+describe('streamChatbot', () => {
     it('sends the conversation to Ollama with the app guide and the user role', async () => {
-        const fetchMock = ollamaAnswers(200, { message: { content: '  Press "Wishlist" in the header.  ' } });
+        const fetchMock = ollamaStreams('Press "Wishlist" ', 'in the header.');
 
-        const reply = await askChatbot({ role: 'member', messages });
+        const reply = await ask({ role: 'member', messages });
 
         expect(reply).toBe('Press "Wishlist" in the header.');
         const [url, options] = fetchMock.mock.calls[0];
         expect(url).toBe(`${env.ollamaUrl}/api/chat`);
         const body = JSON.parse(options.body);
-        expect(body).toMatchObject({ model: env.chatbotModel, stream: false });
+        expect(body).toMatchObject({ model: env.chatbotModel, stream: true });
         expect(body.messages[0].role).toBe('system');
         expect(body.messages[0].content).toContain("The user's role is: member.");
         expect(body.messages.slice(1)).toEqual(messages);
     });
 
-    it('only asks Ollama for text and never gives it tools to run actions', async () => {
-        const fetchMock = ollamaAnswers(200, { message: { content: 'Press "Discover" in the header.' } });
+    it('gives the answer piece by piece, as Ollama writes it', async () => {
+        ollamaStreams('Press ', '"Help" ', 'in the menu.');
 
-        await askChatbot({ role: 'lender', messages });
+        const pieces = [];
+        for await (const piece of streamChatbot({ role: 'member', messages })) pieces.push(piece);
+
+        expect(pieces).toEqual(['Press ', '"Help" ', 'in the menu.']);
+    });
+
+    it('drops empty lines at the start of the answer', async () => {
+        ollamaStreams('\n\n', '  Press', ' "Help".');
+
+        expect(await ask({ role: 'member', messages })).toBe('Press "Help".');
+    });
+
+    it('puts a line back together when it arrives in two parts', async () => {
+        const text = ollamaLines(['Press "Discover".']);
+        const middle = Math.floor(text.length / 2);
+        vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode(text.slice(0, middle)));
+                controller.enqueue(new TextEncoder().encode(text.slice(middle)));
+                controller.close();
+            },
+        }))));
+
+        expect(await ask({ role: 'member', messages })).toBe('Press "Discover".');
+    });
+
+    it('stops with an error when Ollama reports one in the middle of the answer', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('{"error":"out of memory"}\n')));
+
+        await expect(ask({ role: 'member', messages })).rejects.toThrow('Ollama error: out of memory');
+    });
+
+    it('hands the stop signal to Ollama, so it stops writing when the user leaves', async () => {
+        const fetchMock = ollamaStreams('ok');
+        const stop = new AbortController();
+
+        await ask({ role: 'member', messages, signal: stop.signal });
+
+        expect(fetchMock.mock.calls[0][1].signal).toBe(stop.signal);
+    });
+
+    it('only asks Ollama for text and never gives it tools to run actions', async () => {
+        const fetchMock = ollamaStreams('Press "Discover" in the header.');
+
+        await ask({ role: 'lender', messages });
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
         const body = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -154,41 +217,43 @@ describe('askChatbot', () => {
         ['Thank you :)', 'You are welcome! Is there anything else I can help you find?'],
         ['bye', 'Bye! Come back any time you need help finding something.'],
     ])('answers "%s" right away without asking Ollama', async (text, reply) => {
-        const fetchMock = ollamaAnswers(200, { message: { content: 'should not be used' } });
+        const fetchMock = ollamaStreams('should not be used');
 
-        expect(await askChatbot({ role: 'guest', messages: [{ role: 'user', content: text }] })).toBe(reply);
+        expect(await ask({ role: 'guest', messages: [{ role: 'user', content: text }] })).toBe(reply);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('still asks Ollama when a greeting comes with a question', async () => {
-        const fetchMock = ollamaAnswers(200, { message: { content: 'Press "Discover" in the header.' } });
+        const fetchMock = ollamaStreams('Press "Discover" in the header.');
 
-        await askChatbot({ role: 'guest', messages: [{ role: 'user', content: 'Hello, how do I find a drill?' }] });
+        await ask({ role: 'guest', messages: [{ role: 'user', content: 'Hello, how do I find a drill?' }] });
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('throws when Ollama answers with an error', async () => {
-        ollamaAnswers(404, { error: 'model not found' });
+        ollamaFails(404, { error: 'model not found' });
 
-        await expect(askChatbot({ role: 'guest', messages })).rejects.toThrow('Ollama answered with status 404');
+        await expect(ask({ role: 'guest', messages })).rejects.toThrow('Ollama answered with status 404');
     });
 
-    it('returns an empty reply when Ollama sends no text', async () => {
-        ollamaAnswers(200, {});
+    it('gives nothing when Ollama sends no text', async () => {
+        ollamaStreams();
 
-        expect(await askChatbot({ role: 'guest', messages })).toBe('');
+        expect(await ask({ role: 'guest', messages })).toBe('');
     });
 });
 
 describe('warmUpChatbot', () => {
     it('has Ollama read the members guide once, with the same settings as a real question', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => {});
-        const fetchMock = ollamaAnswers(200, { message: { content: 'H' } });
+        const fetchMock = vi.fn().mockImplementation(async () => new Response('{"message":{"content":"H"}}'));
+        vi.stubGlobal('fetch', fetchMock);
 
         await warmUpChatbot();
 
         const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+        expect(body.stream).toBe(false);
         expect(body.messages).toHaveLength(1);
         expect(body.messages[0].content).toContain("The user's role is: member.");
         expect(body.keep_alive).toBe('1h');
