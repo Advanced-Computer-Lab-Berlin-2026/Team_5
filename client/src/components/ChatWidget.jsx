@@ -62,6 +62,14 @@ export function ChatWidget() {
     const [draft, setDraft] = useState('');
     const [sending, setSending] = useState(false);
     const [error, setError] = useState('');
+    const [slow, setSlow] = useState(false);
+
+    // a slow computer can need a minute for the first answer, so after 15 seconds the label says it is still coming
+    useEffect(() => {
+        if (!sending) return undefined;
+        const timer = setTimeout(() => setSlow(true), 15000);
+        return () => clearTimeout(timer);
+    }, [sending]);
 
     if (onEntryPage && !catalogInView) return null;
 
@@ -74,6 +82,7 @@ export function ChatWidget() {
         setMessages(withQuestion);
         setDraft('');
         setError('');
+        setSlow(false);
         setSending(true);
         try {
             // the server accepts at most 20 messages, so only the latest part of a long chat is sent
@@ -104,11 +113,11 @@ export function ChatWidget() {
                         </button>
                     </header>
                     <div className={styles.messages} aria-live="polite">
-                        {messages.length === 0 && <p className={styles.hint}>Hi! Ask me where to find something in In Your Shed.</p>}
+                        {messages.length === 0 && <p className={styles.hint}>Hi! How can I help you today?</p>}
                         {messages.map((message, index) => (
                             <p key={index} className={message.role === 'user' ? styles.user : styles.bot}>{message.content}</p>
                         ))}
-                        {sending && <Spinner label="Thinking…" />}
+                        {sending && <Spinner label={slow ? 'Still thinking… the first answer can take up to a minute.' : 'Thinking…'} />}
                     </div>
                     <form className={styles.form} onSubmit={handleSend}>
                         <Message type="error">{error}</Message>
