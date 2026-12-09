@@ -6,6 +6,8 @@ const chatSchema = joi.object({
         role: joi.string().valid('user', 'assistant').required(),
         content: joi.string().trim().min(1).max(4000).required(),
     })).min(1).max(20).required(),
+    // the kind of page the user is on, so the answer fits the buttons they can see
+    page: joi.string().valid('home', 'catalog', 'item', 'other'),
 });
 
 // POST /api/chatbot
@@ -23,7 +25,7 @@ export async function chatWithBot(req, res, next) {
 
         let reply;
         try {
-            reply = await askChatbot({ role: req.user?.role ?? 'guest', messages });
+            reply = await askChatbot({ role: req.user?.role ?? 'guest', messages, page: value.page });
         } catch (error) {
             console.error('Chatbot error:', error.message);
             return res.status(503).json({ message: 'The assistant is unavailable right now. Please try again later.' });

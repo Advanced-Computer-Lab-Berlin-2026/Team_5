@@ -39,6 +39,26 @@ describe('POST /api/chatbot', () => {
         expect(askChatbot).toHaveBeenCalledWith({ role: 'guest', messages: [question] });
     });
 
+    it('passes on which kind of page the user is on', async () => {
+        askChatbot.mockResolvedValue(answer);
+
+        const response = await request(app).post('/api/chatbot')
+            .set('Origin', ORIGIN)
+            .send({ messages: [question], page: 'home' });
+
+        expect(response.status).toBe(200);
+        expect(askChatbot).toHaveBeenCalledWith({ role: 'guest', messages: [question], page: 'home' });
+    });
+
+    it('rejects a page kind it does not know', async () => {
+        const response = await request(app).post('/api/chatbot')
+            .set('Origin', ORIGIN)
+            .send({ messages: [question], page: '/admin/users' });
+
+        expect(response.status).toBe(400);
+        expect(askChatbot).not.toHaveBeenCalled();
+    });
+
     it('answers a logged-in lender for their own role', async () => {
         const cookie = cookieFor('lender1', 'lender');
         askChatbot.mockResolvedValue(answer);

@@ -10,6 +10,14 @@ import styles from './ChatWidget.module.css';
 
 const ENTRY_PATHS = ['/', '/login', '/register'];
 
+// Only the kind of page is sent to the assistant, never the address, so it knows which buttons are on the screen
+function pageKind(pathname) {
+    if (ENTRY_PATHS.includes(pathname)) return 'home';
+    if (pathname === '/items' || pathname.startsWith('/categories/')) return 'catalog';
+    if (/^\/items\/[^/]+\/?$/.test(pathname)) return 'item';
+    return 'other';
+}
+
 // The entry page stacks the welcome screen, the login card and the guest catalog.
 // The chat waits until the guest catalog heading reaches the middle of the screen.
 function useGuestCatalogInView(enabled) {
@@ -86,7 +94,7 @@ export function ChatWidget() {
         setSending(true);
         try {
             // the server accepts at most 20 messages, so only the latest part of a long chat is sent
-            const { reply } = await sendChatMessage(withQuestion.slice(-20));
+            const { reply } = await sendChatMessage(withQuestion.slice(-20), pageKind(pathname));
             setMessages([...withQuestion, { role: 'assistant', content: reply }]);
         } catch (err) {
             // put the question back so the user can try again

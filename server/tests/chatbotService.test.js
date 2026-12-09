@@ -12,9 +12,9 @@ function ollamaAnswers(status, body) {
 }
 
 // The guide a role gets, as sent to Ollama
-async function guideFor(role) {
+async function guideFor(role, page) {
     const fetchMock = ollamaAnswers(200, { message: { content: 'ok' } });
-    await askChatbot({ role, messages });
+    await askChatbot({ role, messages, page });
     return JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
 }
 
@@ -87,12 +87,12 @@ describe('askChatbot', () => {
     it.each([
         ['changing the password', { member: '"Save password"', lender: '"Save password"', admin: 'admins have no "Profile"', guest: '"Forgot password?"' }, { admin: '"Save password"' }],
         ['reporting someone', { member: '"Report this person"', lender: 'Lenders have no report buttons', admin: '"Mods"' }, { lender: '"Report this person"', admin: '"Report this person"' }],
-        ['adding an item', { lender: '"Add an item"', member: 'members cannot list items', guest: '"Apply to become a lender"', admin: 'cannot borrow or lend' }, { member: '"Create item"' }],
+        ['adding an item', { lender: '"Add an item"', member: 'members cannot list items', guest: 'first create an account and log in', admin: 'cannot borrow or lend' }, { member: '"Create item"' }],
         ['cancelling', { member: '"Cancel reservation"', lender: 'Cancelling a booking on your item: not possible' }, {}],
         ['where my bookings are', { member: '"My bookings"', lender: 'mention both' }, { member: '"Reservations"' }],
         ['reserving', { member: '"Go to checkout"', lender: '"Go to checkout"', guest: 'log in or create one first', admin: 'no "Reserve" or "Add to wishlist" button' }, {}],
-        ['asking for help', { member: '"Help"', lender: '"Help"', admin: '"Support"', guest: 'log in or create an account first' }, { admin: 'press "Help"' }],
-        ['becoming a lender', { member: '"Lend"', lender: 'you already are one', guest: '"Apply to become a lender"', admin: 'cannot borrow or lend' }, { lender: '"Submit request"' }],
+        ['asking for help', { member: '"Help"', lender: '"Help"', admin: '"Support"', guest: 'Is there something on the site I can help you find?' }, { admin: 'press "Help"' }],
+        ['becoming a lender', { member: '"Lend"', lender: 'you already are one', guest: 'first create an account and log in', admin: 'cannot borrow or lend' }, { lender: '"Submit request"' }],
         ['damage', { member: 'only the lender reports damage', lender: '"Report damage"', admin: '"Decide"' }, { member: '"Mark as returned"' }],
         ['notifications', { member: 'bell icon', lender: 'bell icon', admin: 'bell icon', guest: 'no menu, bell or basket' }, {}],
     ])('answers "%s" for each role', async (_question, mustHave, mustNotHave) => {
@@ -100,11 +100,16 @@ describe('askChatbot', () => {
         for (const [role, text] of Object.entries(mustNotHave)) expect(await guideFor(role), `${role} guide`).not.toContain(text);
     });
 
-    it('tells guests about the log in card, because the home page has no header bar', async () => {
-        const guide = await guideFor('guest');
+    // The home page has no header bar and an item's page only has the logo, so a guest's steps depend on the page
+    it.each([
+        ['home', 'scroll up to the top of this page and press "Register" on the card', '"Join In Your Shed"'],
+        ['catalog', 'press "Join In Your Shed" at the top right', 'on the card'],
+        ['item', 'press the In Your Shed logo at the top to go to the home page', 'press "Join In Your Shed"'],
+    ])('gives a guest on the %s page only the steps for that page', async (page, mustHave, mustNotHave) => {
+        const guide = await guideFor('guest', page);
 
-        expect(guide).toContain('The home page has no header bar');
-        expect(guide).toContain('press "Register" on the card');
+        expect(guide).toContain(mustHave);
+        expect(guide).not.toContain(mustNotHave);
     });
 
     it.each(['guest', 'member', 'lender', 'admin'])('gives the off-topic answer as a full sentence, without a label the bot could copy (%s)', async role => {
@@ -112,6 +117,19 @@ describe('askChatbot', () => {
 
         expect(guide).not.toContain('Other questions:');
         expect(guide).toContain('answer exactly: "I can only help you find your way around In Your Shed.');
+    });
+
+    it('puts the page steps at the very end, so the guide before them stays the same on every page', async () => {
+        const onHome = await guideFor('guest', 'home');
+        const onCatalog = await guideFor('guest', 'catalog');
+
+        const pageStart = onHome.indexOf('The guest is on');
+        expect(pageStart).toBeGreaterThan(0);
+        expect(onCatalog.slice(0, pageStart)).toBe(onHome.slice(0, pageStart));
+    });
+
+    it('ignores the page for logged-in users, who have the same header everywhere', async () => {
+        expect(await guideFor('member', 'home')).toBe(await guideFor('member'));
     });
 
     it('starts the member and lender guides the same way, so Ollama can reuse what it read', async () => {
