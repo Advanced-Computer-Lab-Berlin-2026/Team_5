@@ -25,7 +25,16 @@ function supportsWebGL() {
     } catch { return false; }
 }
 
-export function PhotoGallery({ photos = [], alt = 'Item', edgeToEdge = false }) {
+function isHttpUrl(value) {
+    try {
+        const protocol = new URL(value).protocol;
+        return protocol === 'http:' || protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
+export function PhotoGallery({ photos = [], alt = 'Item', edgeToEdge = false, showFindSimilar = false }) {
     const usable = useMemo(() => photos.filter(photo => typeof photo?.url === 'string' && photo.url), [photos]);
     const items = useMemo(() => usable.map((photo, index) => ({ src: photo.url, alt: `${alt}, photo ${index + 1}`, title: `${alt} / ${index + 1}` })), [usable, alt]);
     const [active, setActive] = useState(0);
@@ -39,6 +48,7 @@ export function PhotoGallery({ photos = [], alt = 'Item', edgeToEdge = false }) 
     const stage = useRef(null);
     const selected = Math.min(active, Math.max(usable.length - 1, 0));
     const inspected = Math.min(inspectionIndex, Math.max(usable.length - 1, 0));
+    const selectedUrl = usable[selected]?.url;
 
     useEffect(() => {
         setCapable(supportsWebGL());
@@ -89,6 +99,10 @@ export function PhotoGallery({ photos = [], alt = 'Item', edgeToEdge = false }) 
         <div className={styles.toolbar}>
             <div className={styles.controls}>
                 <span aria-live="polite" className={styles.count}>{selected + 1} / {usable.length}</span>
+                {showFindSimilar && isHttpUrl(selectedUrl) && <Button size="small" className={styles.findSimilar} aria-label={`Find similar on Google, photo ${selected + 1}`} onClick={event => {
+                    event.stopPropagation();
+                    window.open(`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(selectedUrl)}`, '_blank', 'noopener,noreferrer');
+                }}>Find similar on Google <Icon name="search" size={16} /></Button>}
             </div>
         </div>
         {viewer && <dialog ref={dialog} className={styles.dialog} aria-label={`${alt} full photo`} onClose={() => setViewer(false)}>
