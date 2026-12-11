@@ -73,7 +73,7 @@ export default function ItemDetailPage() {
                 <div className={styles.intro}>
                     <PageHeader title={item.name} backTo="/items" backLabel={fromGuest ? 'Back' : 'Back to catalog'} backHistory={fromGuest} />
                 </div>
-                <PhotoGallery key={item._id} photos={item.photos} alt={item.name} edgeToEdge />
+                <PhotoGallery key={item._id} photos={item.photos} alt={item.name} edgeToEdge showFindSimilar />
             </PageSection>
 
             <PageSection className={`${styles.enter} ${styles.enterLater}`} contentClassName={styles.details} aria-label="Item details">
