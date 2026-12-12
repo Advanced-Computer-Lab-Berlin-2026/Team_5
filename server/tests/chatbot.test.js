@@ -6,7 +6,7 @@ import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { streamChatbot } from '../services/chatbotService.js';
 
-// The real service talks to Ollama, so the route tests swap it for a fake answer.
+// The real service talks to Google Gemini, so the route tests swap it for a fake answer.
 vi.mock('../services/chatbotService.js', () => ({ streamChatbot: vi.fn() }));
 
 vi.mock('../models/User.js', () => ({ User: { findById: vi.fn() } }));
@@ -182,10 +182,10 @@ describe('POST /api/chatbot', () => {
         expect(streamChatbot).toHaveBeenCalledWith(expect.objectContaining({ role: 'guest', messages: [question] }));
     });
 
-    it('tells the user the assistant is unavailable when Ollama fails before answering', async () => {
+    it('tells the user the assistant is unavailable when Gemini fails before answering', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         // fails as soon as the first words are asked for
-        streamChatbot.mockReturnValue({ next: () => Promise.reject(new Error('Ollama answered with status 500')) });
+        streamChatbot.mockReturnValue({ next: () => Promise.reject(Object.assign(new Error('Internal error'), { status: 500 })) });
 
         const response = await request(app).post('/api/chatbot')
             .set('Origin', ORIGIN)
@@ -195,11 +195,23 @@ describe('POST /api/chatbot', () => {
         expect(response.body.message).toBe('The assistant is unavailable right now. Please try again later.');
     });
 
-    it('keeps the words that already arrived when Ollama fails in the middle of an answer', async () => {
+    it('tells the user to wait a minute when the free Gemini limit is reached', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        streamChatbot.mockReturnValue({ next: () => Promise.reject(Object.assign(new Error('Resource exhausted'), { status: 429 })) });
+
+        const response = await request(app).post('/api/chatbot')
+            .set('Origin', ORIGIN)
+            .send({ messages: [question] });
+
+        expect(response.status).toBe(503);
+        expect(response.body.message).toBe('The assistant is busy right now. Please try again in a minute.');
+    });
+
+    it('keeps the words that already arrived when Gemini fails in the middle of an answer', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         streamChatbot.mockImplementation(async function* () {
             yield 'Press "My items" ';
-            throw new Error('Ollama stopped');
+            throw new Error('Gemini stopped');
         });
 
         const response = await request(app).post('/api/chatbot')

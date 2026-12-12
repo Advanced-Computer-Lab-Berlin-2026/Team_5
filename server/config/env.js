@@ -81,6 +81,8 @@ export const env = {
   notifySmtpPass: NOTIFY_SMTP_PASS,
   stripeSecretKey: STRIPE_SECRET_KEY,
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
-  ollamaUrl: process.env.OLLAMA_URL || 'http://localhost:11434',
-  chatbotModel: process.env.CHATBOT_MODEL || 'qwen3.5:4b'
+  // the help chatbot uses Google Gemini; without a key the chat answers that it is unavailable
+  geminiApiKey: process.env.GEMINI_API_KEY,
+  // flash-lite: answers in about half a second and its free plan allows many more questions per minute than full Flash
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
 };

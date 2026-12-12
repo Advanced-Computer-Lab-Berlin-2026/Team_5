@@ -37,8 +37,8 @@ Keep secrets in `.env` and out of Git. Update `.env.sample` with placeholders wh
 | `RETURN_REMINDER_CRON` | Optional cron expression for the return-reminder job (default `0 9 * * *`, 09:00 Europe/Berlin). |
 | `RENEWAL_REMINDER_CRON` | Optional cron expression for the membership renewal-reminder job (default `0 9 * * *`, 09:00 Europe/Berlin). |
 | `ENABLE_JOBS` | Optional; set to `false` to disable in-process cron jobs. Jobs never start when `NODE_ENV=test`. |
-| `OLLAMA_URL` | Optional. Where Ollama runs, default `http://localhost:11434`. Used by the help chatbot. |
-| `CHATBOT_MODEL` | Optional. Ollama model for the help chatbot, default `qwen3.5:4b`. Install Ollama and run `ollama pull qwen3.5:4b` to use the chatbot. |
+| `GEMINI_API_KEY` | Optional. Google Gemini API key for the help chatbot; create one for free at https://aistudio.google.com/apikey. Without it the rest of the site works and the chat says the assistant is unavailable. |
+| `GEMINI_MODEL` | Optional. Gemini model for the help chatbot, default `gemini-3.5-flash-lite` (fast, with a higher free limit than the full Flash models). |
 
 The reservation expiry job runs every minute when jobs are enabled. It cancels requests still pending at their start time and returns any collected deposit in full to the borrower's wallet.
 Pending requests hold their dates until rejection, cancellation, or expiry. Failed notification emails are retried by a separate scheduled job.

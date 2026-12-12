@@ -1,3 +1,4 @@
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { env } from '../config/env.js';
 
 const RULES = `You are the navigation helper inside In Your Shed, a web app where people borrow and lend everyday items.
@@ -13,7 +14,8 @@ const GUEST = `This user is a guest (not logged in). Guests have no menu, bell o
 - Search and filter items: in the catalog, type in "What are you looking for?", press the calendar button to pick "Available dates", and press "Filters" to choose a category. "Clear filters" resets them.
 - On an item: "See the manual" opens its manual (it says "No manual" if there is none), and the details show the lender and their trust score.
 - Forgot password: on the log in card press "Forgot password?". Enter your email and press "Send code", enter the 6 digit code and press "Verify code", then choose a new password and press "Reset password".
-- Browsing, searching and opening items work without an account. An item's page has "Reserve" and "Add to wishlist", but both need an account: log in or create one first, then open the item again and press the button.`;
+- Browsing, searching and opening items work without an account. An item's page has "Reserve" and "Add to wishlist", but both need an account: log in or create one first, then open the item again and press the button.
+- "Can I reserve this item?" or "Can I save this item?": this is a normal question about the app. The answer is yes, once you have an account: log in or create one, then open the item again and press "Reserve" or "Add to wishlist".`;
 
 // The guest's off-topic answer comes last, after the page steps, like every other role's
 const GUEST_OFF_TOPIC = 'When a question is not about using the app, answer exactly: "I can only help you find your way around In Your Shed. Is there something on the site I can help you find?"';
@@ -101,7 +103,7 @@ When a question is not about using the app, answer exactly: "I can only help you
 const LENDER = `This user is a lender: they lend their own items and can also borrow.
 - Header: "Discover", "My items", "Reservations" (requests and bookings on your items), "My bookings" (things you borrow), "Wishlist", "Household", "Notices".
 - Menu: "Profile", "Wallet", "Member", "Waitlist", "Email", "Help", "Log out".
-- "Where are my bookings?": "My bookings" has the things you borrow and "Reservations" has bookings on your own items. If it is not clear which they mean, mention both.
+- Where bookings are: lenders have two lists. "My bookings" in the header has the things you borrow, and "Reservations" in the header has bookings on your own items. Asked where their bookings are, a lender gets both.
 - Approve or decline a reservation request: press "Reservations" in the header. New requests are under "Requests": press "See" to check the borrower's reviews, then "Approve" (the dates are blocked for that borrower) or "Decline" (the borrower gets the deposit back). Accepted and completed bookings are listed below; press "Open" to see one.
 - Hand over an item: press "Reservations", open the booking, and under "Hand over" press "Mark as picked up" once the borrower has it (or it was delivered). You can add pictures under "Photos at pickup" with "Upload photos".
 - Get an item back: open the booking from "Reservations". If it is fine, press "Mark as returned" under "Returned in good condition" and the deposit goes back to the borrower. If it is damaged, fill in "What is wrong" and "Details" under "Report damage", add photos if you want, and press "Report damage"; the deposit stays held until an admin decides. You can add pictures under "Photos at return".
@@ -135,8 +137,8 @@ const ADMIN = `This user is an admin. Admins run the site: they cannot borrow or
 - Post a community notice: open the menu and press "Notices". Fill in "Title" and "Message", then press "Post notice".
 When a question is not about using the app, answer exactly: "I can only help you find your way around In Your Shed. For other questions, please ask the team."`;
 
-// Each role only gets its own parts, so the model has less to read on a slow computer.
-// The parts members and lenders share come first: Ollama can then reuse what it already read when the role changes.
+// Each role only gets its own parts, so the model has less to read and answers faster.
+// The parts every role shares come first, so the start of the prompt stays the same between roles.
 const GUIDE_PARTS = [
     { roles: ['guest', 'member', 'lender', 'admin'], text: RULES },
     { roles: ['guest'], text: GUEST },
@@ -148,7 +150,7 @@ const GUIDE_PARTS = [
 ];
 
 // Logged-in users see the same header on every page, so only guests get steps for their page.
-// They go at the very end, so Ollama can still reuse the guide it already read.
+// They go at the very end, so the guide before them is the same on every page.
 function systemPrompt(role, page) {
     const known = ['member', 'lender', 'admin'].includes(role) ? role : 'guest';
     const guide = GUIDE_PARTS.filter(part => part.roles.includes(known)).map(part => part.text).join('\n\n');
@@ -156,36 +158,21 @@ function systemPrompt(role, page) {
     return known === 'guest' ? `${guide}\n\n${roleLine}\n${guestPage(page)}\n${GUEST_OFF_TOPIC}` : `${guide}\n\n${roleLine}`;
 }
 
-function callOllama(messages, { stream, options = {}, signal } = {}) {
-    return fetch(`${env.ollamaUrl}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal,
-        body: JSON.stringify({
-            model: env.chatbotModel,
-            stream,
-            think: false,
-            // keep the model, and the guide it already read, in memory between questions
-            keep_alive: '1h',
-            // num_ctx: room for the guide plus the conversation; Ollama's default is often only 4096.
-            // num_batch: Ollama can only reuse what it read up to one batch before the end, so a small batch
-            // means a new question re-reads about 128 tokens instead of 1024 (about 20 s instead of 70 s on a laptop).
-            // both must stay the same in every call, or Ollama loads the model again
-            options: { num_ctx: 8192, num_batch: 128, ...options },
-            messages,
-        }),
-    });
+// Making a client only stores the key (it does not connect), so each question makes its own
+function geminiClient() {
+    if (!env.geminiApiKey) throw new Error('GEMINI_API_KEY is not set in .env');
+    return new GoogleGenAI({ apiKey: env.geminiApiKey });
 }
 
-// Ollama sends one JSON object per line, each with the next few words of the answer
-function textOfLine(line) {
-    if (!line.trim()) return '';
-    const data = JSON.parse(line);
-    if (data.error) throw new Error(`Ollama error: ${data.error}`);
-    return data.message?.content ?? '';
+// Gemini calls the assistant's turns "model" and holds each message's text in parts
+function toGeminiContents(messages) {
+    return messages.map(message => ({
+        role: message.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: message.content }],
+    }));
 }
 
-// Greetings, thanks and goodbyes need no model: answering them right away saves a long wait on a slow computer
+// Greetings, thanks and goodbyes need no model: answering them right away saves a request
 const QUICK_REPLIES = [
     { words: ['hi', 'hello', 'hey', 'hiya', 'hi there', 'hello there', 'hey there', 'good morning', 'good afternoon', 'good evening'], reply: 'Hi! What would you like to find or do in In Your Shed?' },
     { words: ['thanks', 'thank you', 'thanks a lot', 'thank you so much', 'thx', 'ty'], reply: 'You are welcome! Is there anything else I can help you find?' },
@@ -198,7 +185,7 @@ function quickReply(text) {
 }
 
 // Gives the answer piece by piece while the model writes it, so the chat can show the first words right away.
-// signal stops Ollama when the user leaves before the answer is finished.
+// signal stops waiting for Gemini when the user leaves before the answer is finished.
 export async function* streamChatbot({ role, messages, page, signal }) {
     const quick = quickReply(messages.at(-1)?.content ?? '');
     if (quick) {
@@ -206,38 +193,26 @@ export async function* streamChatbot({ role, messages, page, signal }) {
         return;
     }
 
-    const response = await callOllama([{ role: 'system', content: systemPrompt(role, page) }, ...messages], { stream: true, signal });
-    if (!response.ok) throw new Error(`Ollama answered with status ${response.status}`);
+    const stream = await geminiClient().models.generateContentStream({
+        model: env.geminiModel,
+        contents: toGeminiContents(messages),
+        config: {
+            systemInstruction: systemPrompt(role, page),
+            // short where-to-click answers need almost no reasoning, and less thinking means a faster first word
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            // answers are a few sentences; this only stops a runaway answer
+            maxOutputTokens: 2048,
+            abortSignal: signal,
+        },
+    });
 
-    const decoder = new TextDecoder();
-    let buffer = '';
     let started = false;
-    for await (const bytes of response.body) {
-        buffer += decoder.decode(bytes, { stream: true });
-        // a line can arrive in two parts, so the unfinished last part waits for the next bytes
-        const lines = buffer.split('\n');
-        buffer = lines.pop();
-        for (const line of lines) {
-            // the answer should not start with empty lines
-            const text = started ? textOfLine(line) : textOfLine(line).trimStart();
-            if (text) {
-                started = true;
-                yield text;
-            }
+    for await (const chunk of stream) {
+        // the answer should not start with empty lines
+        const text = started ? chunk.text ?? '' : (chunk.text ?? '').trimStart();
+        if (text) {
+            started = true;
+            yield text;
         }
-    }
-    const last = started ? textOfLine(buffer) : textOfLine(buffer).trimStart();
-    if (last) yield last;
-}
-
-// Called once when the server starts: Ollama reads the members' guide (which lenders mostly share)
-// ahead of time, so the first real question does not wait minutes for it on a slow computer
-export async function warmUpChatbot() {
-    try {
-        const response = await callOllama([{ role: 'system', content: systemPrompt('member') }], { stream: false, options: { num_predict: 1 } });
-        if (!response.ok) throw new Error(`Ollama answered with status ${response.status}`);
-        console.log('Chatbot is ready');
-    } catch (error) {
-        console.log(`Chatbot warm-up skipped (is Ollama running?): ${error.message}`);
     }
 }

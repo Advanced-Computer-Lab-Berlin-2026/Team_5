@@ -74,7 +74,7 @@ export function ChatWidget() {
 
     const listRef = useRef(null);
 
-    // a slow computer can need a minute for the first answer, so after 15 seconds the label says it is still coming
+    // answers usually start within seconds; if one takes longer than 15 seconds the label says it is still coming
     useEffect(() => {
         if (!sending) return undefined;
         const timer = setTimeout(() => setSlow(true), 15000);
@@ -142,7 +142,7 @@ export function ChatWidget() {
                         {messages.map((message, index) => (
                             <p key={index} className={message.role === 'user' ? styles.user : styles.bot}>{message.content}</p>
                         ))}
-                        {sending && !answering && <Spinner label={slow ? 'Still thinking… the first answer can take up to a minute.' : 'Thinking…'} />}
+                        {sending && !answering && <Spinner label={slow ? 'Still thinking… this is taking longer than usual.' : 'Thinking…'} />}
                     </div>
                     <form className={styles.form} onSubmit={handleSend}>
                         <Message type="error">{error}</Message>

@@ -1,26 +1,24 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../config/env.js';
-import { streamChatbot, warmUpChatbot } from '../services/chatbotService.js';
+import { streamChatbot } from '../services/chatbotService.js';
+
+// Replaces Google's SDK so the tests never call Gemini over the internet
+const { generateContentStream, GoogleGenAI } = vi.hoisted(() => {
+    const generateContentStream = vi.fn();
+    const GoogleGenAI = vi.fn(function () {
+        this.models = { generateContentStream };
+    });
+    return { generateContentStream, GoogleGenAI };
+});
+vi.mock('@google/genai', async importOriginal => ({ ...(await importOriginal()), GoogleGenAI }));
 
 const messages = [{ role: 'user', content: 'Where is my wishlist?' }];
 
-// How Ollama streams an answer: one JSON line per piece, then a last line saying it is done
-function ollamaLines(pieces) {
-    const lines = [...pieces.map(content => ({ message: { role: 'assistant', content }, done: false })), { done: true }];
-    return lines.map(line => `${JSON.stringify(line)}\n`).join('');
-}
-
-// Replaces fetch so the tests never need Ollama running. Every call gets a fresh answer.
-function ollamaStreams(...pieces) {
-    const fetchMock = vi.fn().mockImplementation(async () => new Response(ollamaLines(pieces)));
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
-}
-
-function ollamaFails(status, body) {
-    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify(body), { status }));
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
+// How Gemini streams an answer: chunks, each with the next few words in .text
+function geminiStreams(...pieces) {
+    generateContentStream.mockImplementation(async () => (async function* () {
+        for (const text of pieces) yield { text };
+    })());
 }
 
 // The whole answer, put back together from its pieces
@@ -30,36 +28,64 @@ async function ask(args) {
     return text;
 }
 
-// The guide a role gets, as sent to Ollama
-async function guideFor(role, page) {
-    const fetchMock = ollamaStreams('ok');
-    await ask({ role, messages, page });
-    return JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+// What the service sent to Gemini
+function request() {
+    return generateContentStream.mock.calls.at(-1)[0];
 }
 
+// The guide a role gets, as sent to Gemini
+async function guideFor(role, page) {
+    geminiStreams('ok');
+    await ask({ role, messages, page });
+    return request().config.systemInstruction;
+}
+
+const realKey = env.geminiApiKey;
+beforeEach(() => {
+    env.geminiApiKey = 'test-key';
+});
+
 afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+    env.geminiApiKey = realKey;
+    vi.clearAllMocks();
 });
 
 describe('streamChatbot', () => {
-    it('sends the conversation to Ollama with the app guide and the user role', async () => {
-        const fetchMock = ollamaStreams('Press "Wishlist" ', 'in the header.');
+    it('sends the conversation to Gemini with the app guide and the user role', async () => {
+        geminiStreams('Press "Wishlist" ', 'in the header.');
 
         const reply = await ask({ role: 'member', messages });
 
         expect(reply).toBe('Press "Wishlist" in the header.');
-        const [url, options] = fetchMock.mock.calls[0];
-        expect(url).toBe(`${env.ollamaUrl}/api/chat`);
-        const body = JSON.parse(options.body);
-        expect(body).toMatchObject({ model: env.chatbotModel, stream: true });
-        expect(body.messages[0].role).toBe('system');
-        expect(body.messages[0].content).toContain("The user's role is: member.");
-        expect(body.messages.slice(1)).toEqual(messages);
+        expect(request().model).toBe(env.geminiModel);
+        expect(request().config.systemInstruction).toContain("The user's role is: member.");
+        expect(request().contents).toEqual([{ role: 'user', parts: [{ text: 'Where is my wishlist?' }] }]);
     });
 
-    it('gives the answer piece by piece, as Ollama writes it', async () => {
-        ollamaStreams('Press ', '"Help" ', 'in the menu.');
+    it('uses the API key from .env', async () => {
+        geminiStreams('ok');
+
+        await ask({ role: 'member', messages });
+
+        expect(GoogleGenAI).toHaveBeenCalledWith({ apiKey: 'test-key' });
+    });
+
+    it('calls the assistant turns "model", as Gemini expects', async () => {
+        geminiStreams('ok');
+        const conversation = [
+            { role: 'user', content: 'Where is my wishlist?' },
+            { role: 'assistant', content: 'Press "Wishlist" in the header.' },
+            { role: 'user', content: 'And my wallet?' },
+        ];
+
+        await ask({ role: 'member', messages: conversation });
+
+        expect(request().contents.map(content => content.role)).toEqual(['user', 'model', 'user']);
+        expect(request().contents[1].parts).toEqual([{ text: 'Press "Wishlist" in the header.' }]);
+    });
+
+    it('gives the answer piece by piece, as Gemini writes it', async () => {
+        geminiStreams('Press ', '"Help" ', 'in the menu.');
 
         const pieces = [];
         for await (const piece of streamChatbot({ role: 'member', messages })) pieces.push(piece);
@@ -68,50 +94,64 @@ describe('streamChatbot', () => {
     });
 
     it('drops empty lines at the start of the answer', async () => {
-        ollamaStreams('\n\n', '  Press', ' "Help".');
+        geminiStreams('\n\n', '  Press', ' "Help".');
 
         expect(await ask({ role: 'member', messages })).toBe('Press "Help".');
     });
 
-    it('puts a line back together when it arrives in two parts', async () => {
-        const text = ollamaLines(['Press "Discover".']);
-        const middle = Math.floor(text.length / 2);
-        vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(new ReadableStream({
-            start(controller) {
-                controller.enqueue(new TextEncoder().encode(text.slice(0, middle)));
-                controller.enqueue(new TextEncoder().encode(text.slice(middle)));
-                controller.close();
-            },
-        }))));
+    it('skips chunks that carry no text', async () => {
+        geminiStreams(undefined, 'Press "Help".', undefined);
 
-        expect(await ask({ role: 'member', messages })).toBe('Press "Discover".');
+        expect(await ask({ role: 'member', messages })).toBe('Press "Help".');
     });
 
-    it('stops with an error when Ollama reports one in the middle of the answer', async () => {
-        vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('{"error":"out of memory"}\n')));
-
-        await expect(ask({ role: 'member', messages })).rejects.toThrow('Ollama error: out of memory');
-    });
-
-    it('hands the stop signal to Ollama, so it stops writing when the user leaves', async () => {
-        const fetchMock = ollamaStreams('ok');
+    it('hands the stop signal to Gemini, so it stops waiting when the user leaves', async () => {
+        geminiStreams('ok');
         const stop = new AbortController();
 
         await ask({ role: 'member', messages, signal: stop.signal });
 
-        expect(fetchMock.mock.calls[0][1].signal).toBe(stop.signal);
+        expect(request().config.abortSignal).toBe(stop.signal);
     });
 
-    it('only asks Ollama for text and never gives it tools to run actions', async () => {
-        const fetchMock = ollamaStreams('Press "Discover" in the header.');
+    it('only asks Gemini for text and never gives it tools to run actions', async () => {
+        geminiStreams('Press "Discover" in the header.');
 
         await ask({ role: 'lender', messages });
 
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-        expect(Object.keys(body).sort()).toEqual(['keep_alive', 'messages', 'model', 'options', 'stream', 'think']);
-        expect(body.options).toEqual({ num_ctx: 8192, num_batch: 128 });
-        expect(body.tools).toBeUndefined();
+        expect(generateContentStream).toHaveBeenCalledTimes(1);
+        expect(Object.keys(request()).sort()).toEqual(['config', 'contents', 'model']);
+        expect(Object.keys(request().config).sort()).toEqual(['abortSignal', 'maxOutputTokens', 'systemInstruction', 'thinkingConfig']);
+        expect(request().config.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+    });
+
+    it('fails without calling Gemini when GEMINI_API_KEY is missing', async () => {
+        env.geminiApiKey = undefined;
+        geminiStreams('should not be used');
+
+        await expect(ask({ role: 'member', messages })).rejects.toThrow('GEMINI_API_KEY is not set in .env');
+        expect(generateContentStream).not.toHaveBeenCalled();
+    });
+
+    it('passes on the error when Gemini refuses the request', async () => {
+        generateContentStream.mockRejectedValue(Object.assign(new Error('Resource exhausted'), { status: 429 }));
+
+        await expect(ask({ role: 'guest', messages })).rejects.toMatchObject({ status: 429 });
+    });
+
+    it('stops with an error when Gemini fails in the middle of the answer', async () => {
+        generateContentStream.mockImplementation(async () => (async function* () {
+            yield { text: 'Press ' };
+            throw new Error('connection lost');
+        })());
+
+        await expect(ask({ role: 'member', messages })).rejects.toThrow('connection lost');
+    });
+
+    it('gives nothing when Gemini sends no text', async () => {
+        geminiStreams();
+
+        expect(await ask({ role: 'guest', messages })).toBe('');
     });
 
     it.each(['guest', 'member', 'lender', 'admin'])('tells the bot to point at buttons, never at page addresses (%s)', async role => {
@@ -152,8 +192,8 @@ describe('streamChatbot', () => {
         ['reporting someone', { member: '"Report this person"', lender: 'Lenders have no report buttons', admin: '"Mods"' }, { lender: '"Report this person"', admin: '"Report this person"' }],
         ['adding an item', { lender: '"Add an item"', member: 'members cannot list items', guest: 'first create an account and log in', admin: 'cannot borrow or lend' }, { member: '"Create item"' }],
         ['cancelling', { member: '"Cancel reservation"', lender: 'Cancelling a booking on your item: not possible' }, {}],
-        ['where my bookings are', { member: '"My bookings"', lender: 'mention both' }, { member: '"Reservations"' }],
-        ['reserving', { member: '"Go to checkout"', lender: '"Go to checkout"', guest: 'log in or create one first', admin: 'no "Reserve" or "Add to wishlist" button' }, {}],
+        ['where my bookings are', { member: '"My bookings"', lender: 'lenders have two lists' }, { member: '"Reservations"' }],
+        ['reserving', { member: '"Go to checkout"', lender: '"Go to checkout"', guest: '"Can I reserve this item?"', admin: 'no "Reserve" or "Add to wishlist" button' }, {}],
         ['asking for help', { member: '"Help"', lender: '"Help"', admin: '"Support"', guest: 'Is there something on the site I can help you find?' }, { admin: 'press "Help"' }],
         ['becoming a lender', { member: '"Lend"', lender: 'you already are one', guest: 'first create an account and log in', admin: 'cannot borrow or lend' }, { lender: '"Submit request"' }],
         ['damage', { member: 'only the lender reports damage', lender: '"Report damage"', admin: '"Decide"' }, { member: '"Mark as returned"' }],
@@ -195,7 +235,7 @@ describe('streamChatbot', () => {
         expect(await guideFor('member', 'home')).toBe(await guideFor('member'));
     });
 
-    it('starts the member and lender guides the same way, so Ollama can reuse what it read', async () => {
+    it('starts the member and lender guides the same way', async () => {
         const member = await guideFor('member');
         const lender = await guideFor('lender');
 
@@ -216,55 +256,18 @@ describe('streamChatbot', () => {
         ['Hey there!!', 'Hi! What would you like to find or do in In Your Shed?'],
         ['Thank you :)', 'You are welcome! Is there anything else I can help you find?'],
         ['bye', 'Bye! Come back any time you need help finding something.'],
-    ])('answers "%s" right away without asking Ollama', async (text, reply) => {
-        const fetchMock = ollamaStreams('should not be used');
+    ])('answers "%s" right away without asking Gemini', async (text, reply) => {
+        geminiStreams('should not be used');
 
         expect(await ask({ role: 'guest', messages: [{ role: 'user', content: text }] })).toBe(reply);
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect(generateContentStream).not.toHaveBeenCalled();
     });
 
-    it('still asks Ollama when a greeting comes with a question', async () => {
-        const fetchMock = ollamaStreams('Press "Discover" in the header.');
+    it('still asks Gemini when a greeting comes with a question', async () => {
+        geminiStreams('Press "Discover" in the header.');
 
         await ask({ role: 'guest', messages: [{ role: 'user', content: 'Hello, how do I find a drill?' }] });
 
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('throws when Ollama answers with an error', async () => {
-        ollamaFails(404, { error: 'model not found' });
-
-        await expect(ask({ role: 'guest', messages })).rejects.toThrow('Ollama answered with status 404');
-    });
-
-    it('gives nothing when Ollama sends no text', async () => {
-        ollamaStreams();
-
-        expect(await ask({ role: 'guest', messages })).toBe('');
-    });
-});
-
-describe('warmUpChatbot', () => {
-    it('has Ollama read the members guide once, with the same settings as a real question', async () => {
-        vi.spyOn(console, 'log').mockImplementation(() => {});
-        const fetchMock = vi.fn().mockImplementation(async () => new Response('{"message":{"content":"H"}}'));
-        vi.stubGlobal('fetch', fetchMock);
-
-        await warmUpChatbot();
-
-        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-        expect(body.stream).toBe(false);
-        expect(body.messages).toHaveLength(1);
-        expect(body.messages[0].content).toContain("The user's role is: member.");
-        expect(body.keep_alive).toBe('1h');
-        expect(body.options).toEqual({ num_ctx: 8192, num_batch: 128, num_predict: 1 });
-    });
-
-    it('does not crash the server when Ollama is not running', async () => {
-        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
-
-        await expect(warmUpChatbot()).resolves.toBeUndefined();
-        expect(log).toHaveBeenCalledWith('Chatbot warm-up skipped (is Ollama running?): fetch failed');
+        expect(generateContentStream).toHaveBeenCalledTimes(1);
     });
 });

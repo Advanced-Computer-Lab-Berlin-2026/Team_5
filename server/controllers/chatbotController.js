@@ -24,7 +24,7 @@ export async function chatWithBot(req, res, next) {
             return res.status(400).json({ message: 'The last message must be your question' });
         }
 
-        // if the user closes the chat or the page, Ollama stops writing the answer
+        // if the user closes the chat or the page, we stop waiting for the answer
         const stop = new AbortController();
         res.on('close', () => stop.abort());
         const pieces = streamChatbot({ role: req.user?.role ?? 'guest', messages, page: value.page, signal: stop.signal });
@@ -35,7 +35,11 @@ export async function chatWithBot(req, res, next) {
             first = await pieces.next();
         } catch (error) {
             console.error('Chatbot error:', error.message);
-            return res.status(503).json({ message: 'The assistant is unavailable right now. Please try again later.' });
+            // 429: the free Gemini plan allows only so many questions per minute and per day
+            const message = error.status === 429
+                ? 'The assistant is busy right now. Please try again in a minute.'
+                : 'The assistant is unavailable right now. Please try again later.';
+            return res.status(503).json({ message });
         }
 
         res.status(200).type('text/plain; charset=utf-8').set('Cache-Control', 'no-cache');
