@@ -36,6 +36,7 @@ const paymentSchema = new mongoose.Schema(
             fee: { type: Number, min: 0 }
         },
         discountPercent: { type: Number, min: 0, max: 100 },
+        pointsUsed: { type: Number, min: 0 }, // loyalty points taken off this item's delivery fee
         cancellationPolicy: {
             freeDays: { type: Number, min: 0 },
             forfeitPercent: { type: Number, min: 0, max: 100 }
@@ -49,6 +50,8 @@ const paymentSchema = new mongoose.Schema(
     originalTotal: { type: Number, min: 0 },
     promoDiscountPercent: { type: Number, min: 0, max: 100 },
     promoLowestItemDeposit: { type: Number, min: 0 },
+    usePoints: { type: Boolean }, // card checkout: the member chose to pay part of the delivery fees with points
+    pointsRedeemed: { type: Number, min: 0 },
     refundKey: { type: String, trim: true },
     sourcePaymentId: { type: String, ref: 'Payment' },
   },

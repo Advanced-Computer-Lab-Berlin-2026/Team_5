@@ -9,10 +9,11 @@ import { Reservation } from '../models/Reservation.js';
 import { lockAndCheckAvailability, removeConflictingBorrowListEntries} from './checkoutService.js';
 import { calculateCheckoutPricing, normalizePromoCode } from './checkoutPricingService.js';
 import { redeemCheckoutPromo } from './checkoutPromoRedemption.js';
+import { applyMemberPoints, redeemCheckoutPoints } from './loyaltyService.js';
 import { validateBorrowingRules } from './reservationRules.js';
 import { requireReservationCapacity } from './membershipService.js';
 
-export async function createCardPaymentIntent(userId, idempotencyKey, promoCode = null) {
+export async function createCardPaymentIntent(userId, idempotencyKey, promoCode = null, usePoints = false) {
 
     // 1. Validate the idempotency key
     if (
@@ -40,7 +41,9 @@ export async function createCardPaymentIntent(userId, idempotencyKey, promoCode 
 
         // 3. Retrieve and validate the member's borrow list
         const checkoutItems = await prepareCheckout(userId);
-        const pricing = await calculateCheckoutPricing(userId, checkoutItems, requestedPromo);
+        const basePricing = await calculateCheckoutPricing(userId, checkoutItems, requestedPromo);
+        // the points are only reserved here; they are taken when Stripe confirms the payment
+        const pricing = await applyMemberPoints(userId, basePricing, usePoints);
 
         // 4. Validate the ACTUAL discounted amount Stripe will charge.
         const amountInCents = pricing.totalCents;
@@ -71,7 +74,9 @@ export async function createCardPaymentIntent(userId, idempotencyKey, promoCode 
                 promoCode: pricing.promoCode,
                 originalTotal: pricing.originalTotal,
                 promoDiscountPercent: pricing.discountPercent,
-                promoLowestItemDeposit: pricing.lowestItemDeposit
+                promoLowestItemDeposit: pricing.lowestItemDeposit,
+                usePoints,
+                pointsRedeemed: pricing.pointsRedeemed
             });
 
         } catch (error) {
@@ -106,6 +111,15 @@ export async function createCardPaymentIntent(userId, idempotencyKey, promoCode 
             409,
             'IDEMPOTENCY_KEY_CONFLICT',
             'This checkout key was already used with a different promo code.'
+        );
+    }
+
+    // The same goes for the loyalty points choice: a different choice is a different price.
+    if (Boolean(payment.usePoints) !== usePoints) {
+        throw new CheckoutError(
+            409,
+            'IDEMPOTENCY_KEY_CONFLICT',
+            'This checkout key was already used with a different loyalty points choice.'
         );
     }
 
@@ -230,7 +244,8 @@ const UNAVAILABLE_CODES = new Set([
     'MEMBER_UNAVAILABLE',
     'PROMO_EXPIRED',
     'PROMO_USAGE_LIMIT_REACHED',
-    'PROMO_NO_LONGER_VALID'
+    'PROMO_NO_LONGER_VALID',
+    'POINTS_NO_LONGER_AVAILABLE'
 ]);
 
 // Read the saved checkout snapshot, not the current borrow list.
@@ -247,6 +262,7 @@ function readCheckoutItems(payment) {
         depositAmount: entry.depositAmount,
         ...(entry.delivery?.address && { delivery: { address: entry.delivery.address, fee: entry.delivery.fee } }),
         ...(entry.discountPercent !== undefined && { discountPercent: entry.discountPercent }),
+        ...(entry.pointsUsed > 0 && { pointsUsed: entry.pointsUsed }),
         cancellationPolicy: entry.cancellationPolicy
     }));
 
@@ -632,6 +648,10 @@ export async function finalizeCardPayment(paymentIntent) {
                 },
                 session
             });
+
+            // Take the loyalty points now. If they were spent elsewhere meanwhile, the error
+            // rolls this back and the card payment is refunded (POINTS_NO_LONGER_AVAILABLE).
+            await redeemCheckoutPoints(current.user, items, reservations, session);
 
             return {
                 status: 'completed',

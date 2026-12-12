@@ -6,6 +6,14 @@ const mocks = vi.hoisted(() => ({
   checkoutWithWallet: vi.fn(),
 }));
 
+// loyalty points have their own tests (loyaltyService.test.js); here they pass the price through unchanged
+vi.mock('../services/loyaltyService.js', () => ({
+    applyMemberPoints: vi.fn(async (userId, pricing) => ({ ...pricing, pointsRedeemed: 0, pointsDiscount: 0 })),
+    getPointsBalance: vi.fn(async () => 0),
+    redeemCheckoutPoints: vi.fn(async () => 0),
+    awardRentalPoints: vi.fn(async () => 0),
+    returnRedeemedPoints: vi.fn(async () => 0),
+}));
 vi.mock('../services/checkoutService.js', () => ({
   checkoutWithWallet: mocks.checkoutWithWallet,
 }));
@@ -65,7 +73,7 @@ describe('POST /api/wallet/checkout — SCRUM-428', () => {
       .set('Idempotency-Key', key);
     expect(response.status).toBe(201);
     expect(response.body).toEqual(checkoutResponse);
-    expect(mocks.checkoutWithWallet).toHaveBeenCalledWith('member1', key, null);
+    expect(mocks.checkoutWithWallet).toHaveBeenCalledWith('member1', key, null, false);
   });
 
   it('forwards a promo code from the request body', async () => {
@@ -74,7 +82,15 @@ describe('POST /api/wallet/checkout — SCRUM-428', () => {
       .set('Idempotency-Key', key)
       .send({ promoCode: 'SAVE20' });
     expect(response.status).toBe(201);
-    expect(mocks.checkoutWithWallet).toHaveBeenCalledWith('member1', key, 'SAVE20');
+    expect(mocks.checkoutWithWallet).toHaveBeenCalledWith('member1', key, 'SAVE20', false);
+  });
+
+  it('forwards the loyalty points choice, and only an exact true counts', async () => {
+    await request(app).post(endpoint).set('Idempotency-Key', key).send({ usePoints: true });
+    expect(mocks.checkoutWithWallet).toHaveBeenLastCalledWith('member1', key, null, true);
+
+    await request(app).post(endpoint).set('Idempotency-Key', key).send({ usePoints: 'yes' });
+    expect(mocks.checkoutWithWallet).toHaveBeenLastCalledWith('member1', key, null, false);
   });
 
   it('returns 200 for an idempotent replay', async () => {
@@ -118,7 +134,7 @@ describe('POST /api/wallet/checkout — SCRUM-428', () => {
       .set('X-Test-Role', 'lender')
       .set('Idempotency-Key', key);
     expect(response.status).toBe(201);
-    expect(mocks.checkoutWithWallet).toHaveBeenCalledWith('member1', key, null);
+    expect(mocks.checkoutWithWallet).toHaveBeenCalledWith('member1', key, null, false);
   });
 
   it.each(['admin'])(

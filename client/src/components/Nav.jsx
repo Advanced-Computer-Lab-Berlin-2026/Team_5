@@ -82,7 +82,10 @@ export function Nav() {
                             { label: 'Waitlist', ariaLabel: 'Items you are waiting for', link: '/waitlist', onSelect: () => navigate('/waitlist') },
                             { label: 'Email', ariaLabel: 'Email preferences', link: '/settings/email', onSelect: () => navigate('/settings/email') }
                         ]),
-                        ...(role === 'member' ? [{ label: 'Lend', ariaLabel: 'Become a lender', link: '/become-lender', onSelect: () => navigate('/become-lender') }] : []),
+                        ...(role === 'member' ? [
+                            { label: 'Points', ariaLabel: 'Your loyalty points', link: '/points', onSelect: () => navigate('/points') },
+                            { label: 'Lend', ariaLabel: 'Become a lender', link: '/become-lender', onSelect: () => navigate('/become-lender') }
+                        ] : []),
                         // members and lenders can ask the admins for help
                         ...(role === 'member' || role === 'lender' ? [{ label: 'Help', ariaLabel: 'Ask the admins for help', link: '/support', onSelect: () => navigate('/support') }] : []),
                         { label: 'Log out', ariaLabel: 'Log out', onSelect: handleLogout }

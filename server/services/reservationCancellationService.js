@@ -10,6 +10,7 @@ import { promoteWaitlistAfterCancellation } from './waitlistPromotion.js';
 import { releaseWaitlistEntry } from './waitlistAvailability.js';
 import { CheckoutError } from '../utils/CheckoutError.js';
 import { calculateCancellationRefund } from './cancellationPolicy.js';
+import { returnRedeemedPoints } from './loyaltyService.js';
 
 const CANCELLABLE_STATUSES = ['pending', 'upcoming'];
 
@@ -367,6 +368,9 @@ export async function cancelReservationWithRefund(reservationId, userId, { borro
                     'Borrower not found during wallet refund.'
                 );
             }
+
+            // the delivery fee is refunded in full, so loyalty points spent on it come back too
+            await returnRedeemedPoints(reservation._id, session);
 
             // One refund Payment per reservation cancellation.
             const [refund] = await Payment.create([{

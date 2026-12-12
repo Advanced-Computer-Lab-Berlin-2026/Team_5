@@ -9,6 +9,14 @@ import { Payment } from '../models/Payment.js';
 import { notifyReservationCancelled, notifyWishlistItemAvailable } from '../services/notificationService.js';
 import { promoteWaitlistAfterCancellation } from '../services/waitlistPromotion.js';
 
+// loyalty points have their own tests (loyaltyService.test.js); here they pass the price through unchanged
+vi.mock('../services/loyaltyService.js', () => ({
+    applyMemberPoints: vi.fn(async (userId, pricing) => ({ ...pricing, pointsRedeemed: 0, pointsDiscount: 0 })),
+    getPointsBalance: vi.fn(async () => 0),
+    redeemCheckoutPoints: vi.fn(async () => 0),
+    awardRentalPoints: vi.fn(async () => 0),
+    returnRedeemedPoints: vi.fn(async () => 0),
+}));
 vi.mock('../services/notificationService.js', async (importOriginal) => ({
     ...(await importOriginal()),
     notifyReservationCancelled: vi.fn(),

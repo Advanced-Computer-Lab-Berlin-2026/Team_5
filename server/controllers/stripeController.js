@@ -22,7 +22,8 @@ export async function createPaymentIntent(req, res, next) {
         const result = await createCardPaymentIntent(
             userId,
             idempotencyKey.trim(),
-            promoCode
+            promoCode,
+            req.body?.usePoints === true
         );
 
         return res.status(200).json(result);
