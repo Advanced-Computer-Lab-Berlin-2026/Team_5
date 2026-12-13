@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext.jsx';
 import { isDarkPage } from '../theme/routes.js';
 import AnimatedContent from './AnimatedContent.jsx';
 import { Nav } from './Nav.jsx';
+import { ChatWidget } from './ChatWidget.jsx';
 import styles from './Layout.module.css';
 
 export function Layout() {
@@ -50,6 +51,7 @@ export function Layout() {
                     </AnimatedContent>
                 )}
             </main>
+            <ChatWidget key={role ?? 'guest'} />
         </div>
     );
 }
