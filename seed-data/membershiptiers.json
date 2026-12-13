@@ -4,6 +4,7 @@
     "tier": "Basic",
     "annual_fee": 0,
     "deposit_discount": 0,
+    "pointsMultiplier": 1,
     "createdAt": {
       "$date": "2026-01-01T10:00:00.000Z"
     },
@@ -16,6 +17,7 @@
     "tier": "Plus",
     "annual_fee": 150,
     "deposit_discount": 10,
+    "pointsMultiplier": 1.25,
     "createdAt": {
       "$date": "2026-01-01T10:00:00.000Z"
     },
@@ -28,6 +30,7 @@
     "tier": "Premium",
     "annual_fee": 300,
     "deposit_discount": 20,
+    "pointsMultiplier": 1.5,
     "createdAt": {
       "$date": "2026-01-01T10:00:00.000Z"
     },

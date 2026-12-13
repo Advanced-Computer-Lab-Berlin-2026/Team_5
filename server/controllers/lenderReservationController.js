@@ -9,6 +9,7 @@ import { uploadPhotos, deletePhotos } from '../services/photoUpload.js';
 import { MAX_PHOTOS } from '../middleware/uploadItemPhotos.js';
 import { recalculateTrustScore } from '../services/trustScoreService.js';
 import { rewardReferralIfEligible } from '../services/referralService.js';
+import { awardRentalPoints, returnRedeemedPoints } from '../services/loyaltyService.js';
 import { notify, notifyReservationConfirmed, notifyReservationRejected, notifyWishlistItemAvailable } from '../services/notificationService.js';
 import { decideExtension, getPendingExtensions } from '../services/extensionService.js';
 import { CheckoutError } from '../utils/CheckoutError.js';
@@ -106,6 +107,8 @@ async function decideIncomingReservation(req, res, next, decision) {
                     description: `Deposit returned for rejected reservation ${reservation._id}`,
                 }], { session });
             }
+            // the delivery fee was refunded, so the loyalty points spent on it come back too
+            if (!approved) await returnRedeemedPoints(reservation._id, session);
         });
 
         if (!updated) return res.status(409).json({ message: 'Only pending reservations can be approved or rejected' });
@@ -174,6 +177,7 @@ export async function markReturnedGood(req, res, next) {
         if (!reservation) return res.status(status).json({ message });
 
         let refund = 0;
+        let pointsEarned = 0;
         let updated = null;
 
         session = await mongoose.startSession();
@@ -205,6 +209,7 @@ export async function markReturnedGood(req, res, next) {
             await recalculateTrustScore(reservation.borrower, session);
             await recalculateTrustScore(reservation.lender, session);
             await rewardReferralIfEligible(reservation.borrower, reservation._id, session);
+            pointsEarned = await awardRentalPoints(updated, session);
         });
 
         if (!updated) return res.status(409).json({ message: 'Only active reservations can be marked as returned' });
@@ -214,9 +219,10 @@ export async function markReturnedGood(req, res, next) {
                 type: 'other',
                 subject: 'Item returned',
                 reservation: reservation._id,
-                message: refund > 0
+                message: (refund > 0
                     ? `The item was returned in good condition. Your deposit of ${refund} was added to your wallet.`
-                    : 'The item was returned in good condition.',
+                    : 'The item was returned in good condition.')
+                    + (pointsEarned > 0 ? ` You earned ${pointsEarned} loyalty points.` : ''),
             });
             // item is available again for wishlisters (358)
             await notifyWishlistItemAvailable(reservation.item);
@@ -323,6 +329,8 @@ export async function reportDamage(req, res, next) {
             await recalculateTrustScore(reservation.borrower, session);
             await recalculateTrustScore(reservation.lender, session);
             await rewardReferralIfEligible(reservation.borrower, reservation._id, session);
+            // a damaged return still earns the base points, just no clean-return bonus
+            await awardRentalPoints(updated, session);
         });
 
         if (!report) {

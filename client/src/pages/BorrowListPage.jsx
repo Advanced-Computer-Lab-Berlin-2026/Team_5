@@ -33,7 +33,7 @@ function readCardAttempt(storageKey) {
 // Members: everything they want to borrow, with its dates, paid for in one go from the wallet or by card.
 // Paying makes one booking request per item; each owner then approves or declines theirs (a declined one is refunded).
 export default function BorrowListPage() {
-    const { user } = useAuth();
+    const { user, role } = useAuth();
     const storageKey = `acl.card-checkout.${user?.id ?? user?.username}`;
     const list = useAsync(getBorrowList);
     // keep the basket in the header in step with this page
@@ -48,6 +48,7 @@ export default function BorrowListPage() {
     const editId = params.get('edit');
     const [promoText, setPromoText] = useState('');
     const [applied, setApplied] = useState(null); // { code, percent }
+    const [usePoints, setUsePoints] = useState(false); // members: pay part of the delivery fees with loyalty points
     const [attemptKey, setAttemptKey] = useState(null);
     const [card, setCard] = useState(null); // { paymentId, clientSecret, amount }
     const [pendingCard, setPendingCard] = useState(() => {
@@ -70,13 +71,18 @@ export default function BorrowListPage() {
     const priceOf = entry => depositOf(entry.item);
     const listed = entries.reduce((sum, entry) => sum + (entry.item.depositAmount ?? 0), 0);
     const subtotal = entries.reduce((sum, entry) => sum + priceOf(entry), 0);
-    const quote = useAsync(() => entries.length ? quoteCheckout(applied?.code) : Promise.resolve(null), [entries, applied?.code]);
+    const quote = useAsync(() => entries.length ? quoteCheckout(applied?.code, usePoints) : Promise.resolve(null), [entries, applied?.code, usePoints]);
     const total = quote.data?.total;
     const paymentDisabled = Boolean(pendingCard) || list.loading || quote.loading || Boolean(quote.error) || typeof total !== 'number';
     const balance = wallet.data?.balance;
     const enoughInWallet = typeof balance === 'number' && balance >= total;
-    // a different list or promo is a different payment, so it gets a new key
-    const signature = JSON.stringify([applied?.code, entries.map(entry => [
+    // loyalty points: only members collect them, and they only pay delivery fees, so the option shows when both apply
+    const pointsBalance = quote.data?.pointsBalance ?? 0;
+    const pointsDiscount = quote.data?.pointsDiscount ?? 0;
+    const deliveryBeforePoints = (quote.data?.deliveryFee ?? 0) + pointsDiscount;
+    const canUsePoints = role === 'member' && pointsBalance >= 100 && deliveryBeforePoints > 0;
+    // a different list, promo or points choice is a different payment, so it gets a new key
+    const signature = JSON.stringify([applied?.code, usePoints, entries.map(entry => [
         entry.item._id, entry.startDate, entry.endDate, entry.deliveryAddress
     ])]);
     useEffect(() => { setAttemptKey(null); }, [signature]);
@@ -94,6 +100,7 @@ export default function BorrowListPage() {
         setDone({ count, total: paid, method });
         setApplied(null);
         setPromoText('');
+        setUsePoints(false);
         list.reload();
         wallet.reload();
     }
@@ -102,7 +109,7 @@ export default function BorrowListPage() {
         if (readCardAttempt(storageKey)?.confirming) return;
         setRefunded(false);
         const key = keyFor();
-        const result = await pay.run(() => payWithWallet(key, applied?.code));
+        const result = await pay.run(() => payWithWallet(key, applied?.code, usePoints));
         if (result) finished(result.reservations?.length ?? entries.length, result.total ?? result.totalDeposit, 'wallet');
     }
 
@@ -111,10 +118,10 @@ export default function BorrowListPage() {
         const saved = readCardAttempt(storageKey);
         const attempt = saved?.confirming || saved?.signature === signature
             ? saved
-            : { key: newIdempotencyKey(), signature, promoCode: applied?.code };
+            : { key: newIdempotencyKey(), signature, promoCode: applied?.code, usePoints };
         const result = await pay.run(async () => {
             sessionStorage.setItem(storageKey, JSON.stringify(attempt));
-            return startCardPayment(attempt.key, attempt.promoCode);
+            return startCardPayment(attempt.key, attempt.promoCode, attempt.usePoints);
         });
         if (result) setCard({ ...result, attempt });
         else if (attempt.confirming) setPollTimedOut(false);
@@ -145,6 +152,7 @@ export default function BorrowListPage() {
                         setDone({ count: status.reservations.length, total: status.amount / 100, method: 'card' });
                         setApplied(null);
                         setPromoText('');
+                        setUsePoints(false);
                         wallet.reload();
                     } else {
                         setRefunded(status.status);
@@ -212,7 +220,8 @@ export default function BorrowListPage() {
                     {quote.data && <div><dt>After membership and household discounts</dt><dd>{money(quote.data.originalTotal)}</dd></div>}
                     {applied && quote.data && <div><dt>Promo {applied.code}</dt><dd>{money(quote.data.originalTotal - quote.data.totalDeposit)} off</dd></div>}
                     {quote.data && <div><dt>Deposit</dt><dd>{money(quote.data.totalDeposit)}</dd></div>}
-                    {quote.data?.deliveryFee > 0 && <div><dt>Delivery fees</dt><dd>{money(quote.data.deliveryFee)}</dd></div>}
+                    {deliveryBeforePoints > 0 && <div><dt>Delivery fees</dt><dd>{money(deliveryBeforePoints)}</dd></div>}
+                    {pointsDiscount > 0 && <div><dt>Loyalty points ({quote.data.pointsRedeemed} pts)</dt><dd>{money(pointsDiscount)} off</dd></div>}
                     <div className={styles.total}><dt>Total to pay</dt><dd>{typeof total === "number" ? money(total) : "..."}</dd></div>
                     {typeof balance === 'number' && <div><dt>In your wallet</dt><dd>{money(balance)}</dd></div>}
                 </dl>
@@ -225,6 +234,12 @@ export default function BorrowListPage() {
                         <Button type="submit" variant="secondary" pending={promo.pending} disabled={!promoText.trim()}>Apply</Button>
                     </form>}
                 <Message type="error">{promo.error}</Message>
+
+                {canUsePoints && <label className={styles.points}>
+                    <input type="checkbox" checked={usePoints} disabled={quote.loading || pay.pending} onChange={event => setUsePoints(event.target.checked)} />
+                    <span>Use my loyalty points (you have {pointsBalance}). 100 points = 5 ₥, and points pay at most half of each delivery fee.</span>
+                </label>}
+                {canUsePoints && usePoints && quote.data && pointsDiscount === 0 && <p className={styles.note}>These delivery fees are too small to use a block of 100 points.</p>}
 
                 <Message type="error">{quote.error || (!pendingCard && pay.error)}</Message>
                 {refunded && <Message type="error">{refunded === 'failed' ? 'Your card payment did not go through.' : refunded === 'refund_pending' ? 'Your card refund is pending.' : 'Your card was refunded.'}</Message>}

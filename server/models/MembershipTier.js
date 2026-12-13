@@ -6,6 +6,7 @@ const membershipTierSchema = new mongoose.Schema(
     tier: { type: String, trim: true, default: "Basic", required: true, unique: true },
     annual_fee: { type: Number, default: 0, min: 0 },
     deposit_discount: { type: Number, default: 0, min: 0, max: 100 }, // %
+    pointsMultiplier: { type: Number, default: 1, min: 1 }, // loyalty points earned = base points x this
     waitlistPriority: { type: Number, min: 1, validate: Number.isInteger },
     maxConcurrentReservations: { type: Number, min: 1, validate: Number.isInteger },
   },
