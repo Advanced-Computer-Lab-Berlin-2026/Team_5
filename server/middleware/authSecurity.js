@@ -8,8 +8,11 @@ export function csrfProtection(req, res, next) {
 
 // Compare exact origins, including scheme and port. Never derive trust from Host.
 export function requireTrustedOrigin(req, res, next) {
-    const allowed = ('http://localhost:3000') //for now
-        .split(',').map(value => value.trim());
+    const allowed = (
+        process.env.NODE_ENV === 'production'
+            ? (process.env.FRONTEND_URL || '')
+            : 'http://localhost:3000'
+    ).split(',').map(value => value.trim()).filter(Boolean);
     const origin = req.get('Origin');
     const referer = req.get('Referer');
     let source;
