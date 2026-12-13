@@ -22,6 +22,8 @@
 /* the field and the Apply button sit on one line, so the usual spacing between form rows is dropped here */
 .promo > * { margin: 0 !important; }
 .promoApplied { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: color-mix(in srgb, var(--color-amber) 18%, var(--color-surface)); font-size: var(--font-size-small); }
+.points { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--font-size-small); cursor: pointer; }
+.points input { margin-top: 0.2em; }
 .link { padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; text-decoration: underline; cursor: pointer; }
 .payButtons { display: grid; gap: var(--space-2); }
 .payButtons > * { min-height: 2.75rem; }

@@ -40,6 +40,7 @@ const checkoutSchema = new mongoose.Schema(
         originalTotal: { type: Number, min: 0 },
         deliveryFee: { type: Number, min: 0 },
         promoDiscountPercent: { type: Number, min: 0, max: 100 },
+        pointsRedeemed: { type: Number, min: 0 },
 
         remainingBalance: {
             type: Number,

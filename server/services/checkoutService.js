@@ -10,6 +10,7 @@ import { getReservationDeposit } from './reservationDeposit.js';
 import { getDepositDiscountPercent, requireReservationCapacity } from './membershipService.js';
 import { validateBorrowingRules } from './reservationRules.js';
 import { redeemCheckoutPromo } from './checkoutPromoRedemption.js';
+import { applyMemberPoints, redeemCheckoutPoints } from './loyaltyService.js';
 import { checkWaitlistAvailability } from './waitlistAvailability.js';
 export function validateBorrowList(borrowList) {
     if (!Array.isArray(borrowList) || borrowList.length === 0) {
@@ -275,6 +276,7 @@ function formatCheckoutResult(checkout, replayed = false) {
         originalTotal: checkout.originalTotal ?? checkout.totalDeposit,
         promoCode: checkout.promoCode ?? null,
         promoDiscountPercent: checkout.promoDiscountPercent ?? 0,
+        pointsRedeemed: checkout.pointsRedeemed ?? 0,
         remainingBalance: checkout.remainingBalance,
         replayed
     };
@@ -290,7 +292,7 @@ function assertMatchingWalletPromo(checkout, requestedPromo) {
     }
 }
 
-export async function checkoutWithWallet(userId, idempotencyKey, promoCode = null) {
+export async function checkoutWithWallet(userId, idempotencyKey, promoCode = null, usePoints = false) {
 
     // 1. Validate the idempotency key
     if (
@@ -347,8 +349,9 @@ export async function checkoutWithWallet(userId, idempotencyKey, promoCode = nul
 
             
 
-            // 6. Calculate total deposit
-            const pricing = await calculateCheckoutPricing(userId, availableItems, requestedPromo, session);
+            // 6. Calculate total deposit (and the loyalty points discount on delivery, if the member asked for it)
+            const basePricing = await calculateCheckoutPricing(userId, availableItems, requestedPromo, session);
+            const pricing = await applyMemberPoints(userId, basePricing, usePoints, session);
             const totalDeposit = pricing.totalDeposit;
             const total = pricing.total;
             const pricedItems = pricing.items;
@@ -458,6 +461,7 @@ export async function checkoutWithWallet(userId, idempotencyKey, promoCode = nul
                     originalTotal: pricing.originalTotal,
                     promoCode: pricing.promoCode,
                     promoDiscountPercent: pricing.discountPercent,
+                    ...(pricing.pointsRedeemed > 0 && { pointsRedeemed: pricing.pointsRedeemed }),
                     remainingBalance: user.wallet
                 }],
                 { session }
@@ -474,6 +478,9 @@ export async function checkoutWithWallet(userId, idempotencyKey, promoCode = nul
                 pricing,
                 session
             });
+
+            // Spend the loyalty points. If the member no longer has them, everything above rolls back.
+            await redeemCheckoutPoints(userId, pricedItems, reservations.map(r => r._id), session);
 
             // 12. Return the saved checkout result
             return formatCheckoutResult(checkout);
