@@ -49,6 +49,36 @@ describe('auth origin protection', () => {
         expect((await request(app).post('/').set('Origin', 'null')
             .set('Referer', 'http://localhost:3000/login')).status).toBe(403);
     });
+
+    it('accepts the configured production frontend origin', async () => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('FRONTEND_URL', 'https://shareshed.netlify.app');
+
+        try {
+            expect((await request(app).post('/')
+                .set('Origin', 'https://shareshed.netlify.app')).status).toBe(204);
+
+            expect((await request(app).post('/')
+                .set('Origin', 'http://localhost:3000')).status).toBe(403);
+
+            expect((await request(app).post('/')
+                .set('Origin', 'https://evil.example')).status).toBe(403);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('rejects writes when the production frontend origin is missing', async () => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('FRONTEND_URL', '');
+
+        try {
+            expect((await request(app).post('/')
+                .set('Origin', 'http://localhost:3000')).status).toBe(403);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
 });
 
 it('limits repeated requests, ignores spoofed forwarding headers, and recovers after the window', async () => {

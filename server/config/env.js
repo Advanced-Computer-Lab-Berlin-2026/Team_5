@@ -14,7 +14,7 @@ import.meta.url is used to get the current module's URL, which is then used to c
 
 dotenv.config({ path: fileURLToPath(new URL("../../.env", import.meta.url)) });
 
-const PORT = process.env.BACKEND_PORT;
+const PORT = process.env.PORT || process.env.BACKEND_PORT;
 if (!PORT) {
   console.error("Error: BACKEND_PORT is not defined in the .env file.");
   process.exit(1);
