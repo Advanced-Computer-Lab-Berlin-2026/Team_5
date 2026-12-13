@@ -12,6 +12,7 @@ import NoticesPage from './pages/NoticesPage.jsx';
 import BecomeLenderPage from './pages/BecomeLenderPage.jsx';
 import LenderItemsPage from './pages/LenderItemsPage.jsx';
 import LenderItemFormPage from './pages/LenderItemFormPage.jsx';
+import ItemReturnPage from './pages/ItemReturnPage.jsx';
 import AdminUsersPage from './pages/AdminUsersPage.jsx';
 import AdminItemsPage from './pages/AdminItemsPage.jsx';
 import AdminLenderRequestsPage from './pages/AdminLenderRequestsPage.jsx';
@@ -81,6 +82,8 @@ export default function App() {
                     <Route path="/lender/items" element={<LenderItemsPage />} />
                     <Route path="/lender/items/new" element={<LenderItemFormPage />} />
                     <Route path="/lender/items/:id/edit" element={<LenderItemFormPage />} />
+                    {/* where an item's QR label leads (GET /api/lender/items/:id/qr) */}
+                    <Route path="/lender/items/:id/return" element={<ItemReturnPage />} />
                 </Route>
 
                 <Route element={<ProtectedRoute roles={['admin']} />}>

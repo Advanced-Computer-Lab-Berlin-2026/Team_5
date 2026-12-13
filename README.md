@@ -37,6 +37,7 @@ Keep secrets in `.env` and out of Git. Update `.env.sample` with placeholders wh
 | `RETURN_REMINDER_CRON` | Optional cron expression for the return-reminder job (default `0 9 * * *`, 09:00 Europe/Berlin). |
 | `RENEWAL_REMINDER_CRON` | Optional cron expression for the membership renewal-reminder job (default `0 9 * * *`, 09:00 Europe/Berlin). |
 | `ENABLE_JOBS` | Optional; set to `false` to disable in-process cron jobs. Jobs never start when `NODE_ENV=test`. |
+| `CLIENT_URL` | Optional; address of the React client, used in links the server builds such as item QR labels (default `http://localhost:5173`, the Vite dev client). Set it to the deployed site, or your machine's LAN address while testing, so a phone can open the links. |
 
 The reservation expiry job runs every minute when jobs are enabled. It cancels requests still pending at their start time and returns any collected deposit in full to the borrower's wallet.
 Pending requests hold their dates until rejection, cancellation, or expiry. Failed notification emails are retried by a separate scheduled job.
@@ -157,6 +158,8 @@ chat, and item manuals are documented in the same table.
 | `GET /api/support-tickets` | Member only | Lists the signed-in member's tickets, statuses, and message history. |
 | `GET /api/admin/support-tickets` | Admin only; optional `status` (`in-progress`, `resolved`, or `all`) | Lists tickets with member details; defaults to all statuses. |
 | `POST /api/admin/support-tickets/:id/respond` | Admin only; `message`, optional `resolve` boolean | Adds an admin reply and optionally resolves the ticket in the same request. Resolved tickets cannot receive further replies. |
+| `GET /api/lender/items/:id/qr` | None; verified lender only; owner of the item | Returns a PNG QR label (`image/png`) to print and stick on the item. Scanning it opens the client page `CLIENT_URL/lender/items/:id/return`. Works for archived items too. `404` for a missing or malformed item id; `403` for another lender's item. |
+| `GET /api/lender/items/:id/active-reservation` | None; verified lender only; owner of the item | Returns `{ item: { _id, name, photos }, reservation: { _id, status, startDate, endDate, borrower, depositAmount, overdue } }` for the item's `active` reservation, for the scanned label's confirm-return page. Confirm with `PATCH /api/lender/reservations/:id/return` or report damage with `POST /api/lender/reservations/:id/damage`. `404` if the item is missing or not currently borrowed; `403` for another lender's item. |
 | `GET /api/lender/reservations` | None; verified lender only | Lists the lender's pending requests with item and borrower details. |
 | `PATCH /api/lender/reservations/:id/approve` | None; verified lender only | Changes a pending request to `upcoming` and notifies the borrower. |
 | `PATCH /api/lender/reservations/:id/reject` | None; verified lender only | Changes a pending request to `rejected`, freeing its dates, and credits the deposit to the borrower's wallet. |

@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getLenderDashboard, listMyItems, toggleArchive } from '../api/lenderItems.js';
 import { useAction } from '../hooks/useAction.js';
 import { useAsync } from '../hooks/useAsync.js';
-import { Button, Icon, ItemCard, Message, PageHeader, Spinner } from '../components';
+import { Button, Icon, ItemCard, Message, PageHeader, QrLabelDialog, Spinner } from '../components';
 import TiltedCard from '../components/TiltedCard.jsx';
 import styles from './LenderItemsPage.module.css';
 
@@ -11,6 +12,8 @@ export default function LenderItemsPage() {
     const dashboard = useAsync(getLenderDashboard);
     const archive = useAction();
     const navigate = useNavigate();
+    // the item whose QR label is showing; it stays set while the dialog closes so its content doesn't vanish mid-animation
+    const [qr, setQr] = useState({ open: false, item: null });
 
     async function handleArchive(id) {
         const ok = await archive.run(() => toggleArchive(id));
@@ -43,6 +46,9 @@ export default function LenderItemsPage() {
                                 <Button variant="secondary" size="small" disabled={archive.pending} onClick={() => handleArchive(item._id)}>
                                     {item.archived ? 'Unarchive' : 'Archive'}
                                 </Button>
+                                <Button variant="secondary" size="small" aria-label={`QR label for ${item.name}`} onClick={() => setQr({ open: true, item })}>
+                                    QR label
+                                </Button>
                             </>} />
                     ))}
 <TiltedCard containerWidth="100%" containerHeight="auto" imageWidth="100%" imageHeight="100%" style={{ aspectRatio: '3 / 4' }}
@@ -55,6 +61,7 @@ export default function LenderItemsPage() {
                     </TiltedCard>
                 </div>
             )}
+            <QrLabelDialog open={qr.open} item={qr.item} onClose={() => setQr((current) => ({ ...current, open: false }))} />
         </>
     );
 }
