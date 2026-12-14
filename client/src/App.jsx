@@ -6,6 +6,7 @@ import CatalogPage from './pages/CatalogPage.jsx';
 import ItemDetailPage from './pages/ItemDetailPage.jsx';
 import WishlistPage from './pages/WishlistPage.jsx';
 import WalletPage from './pages/WalletPage.jsx';
+import PointsPage from './pages/PointsPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
 import HouseholdPage from './pages/HouseholdPage.jsx';
 import NoticesPage from './pages/NoticesPage.jsx';
@@ -75,6 +76,7 @@ export default function App() {
 
                 <Route element={<ProtectedRoute roles={['member']} />}>
                     <Route path="/become-lender" element={<BecomeLenderPage />} />
+                    <Route path="/points" element={<PointsPage />} />
                 </Route>
 
                 <Route element={<ProtectedRoute roles={['lender']} />}>

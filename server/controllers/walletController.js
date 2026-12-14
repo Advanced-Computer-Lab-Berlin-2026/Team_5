@@ -1,15 +1,18 @@
 import { User } from '../models/User.js';
 import { checkoutWithWallet, prepareCheckout } from '../services/checkoutService.js';
 import { calculateCheckoutPricing } from '../services/checkoutPricingService.js';
+import { applyMemberPoints, getPointsBalance } from '../services/loyaltyService.js';
 import { CheckoutError } from '../utils/CheckoutError.js';
 import { Payment } from '../models/Payment.js';
 
 export async function quoteWalletCheckout(req, res, next) {
     try {
         const items = await prepareCheckout(req.user.id);
-        const { totalDeposit, originalTotal, promoCode, discountPercent, deliveryFee, total } =
-            await calculateCheckoutPricing(req.user.id, items, req.body?.promoCode);
-        return res.json({ totalDeposit, originalTotal, promoCode, discountPercent, deliveryFee, total });
+        const pricing = await calculateCheckoutPricing(req.user.id, items, req.body?.promoCode);
+        const { totalDeposit, originalTotal, promoCode, discountPercent, deliveryFee, total, pointsRedeemed, pointsDiscount } =
+            await applyMemberPoints(req.user.id, pricing, req.body?.usePoints === true);
+        const pointsBalance = await getPointsBalance(req.user.id);
+        return res.json({ totalDeposit, originalTotal, promoCode, discountPercent, deliveryFee, total, pointsRedeemed, pointsDiscount, pointsBalance });
     } catch (error) {
         if (error instanceof CheckoutError) return res.status(error.statusCode).json({ error: error.code, message: error.message });
         next(error);
@@ -51,7 +54,8 @@ export async function payWalletCheckout(req, res, next) {
         const result = await checkoutWithWallet(
             userId,
             idempotencyKey.trim(),
-            promoCode
+            promoCode,
+            req.body?.usePoints === true
         );
 
         return res.status(result.replayed ? 200 : 201).json(result);

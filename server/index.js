@@ -12,5 +12,7 @@ async function bootstrap() {
   });
   // after listen so a bad cron expression can't block the api from coming up
   startScheduler();
+  // the rest of the site works without it, so a missing key only turns the help chat off
+  if (!env.geminiApiKey) console.log("Help chatbot is off: add GEMINI_API_KEY to .env to turn it on");
 }
 bootstrap();

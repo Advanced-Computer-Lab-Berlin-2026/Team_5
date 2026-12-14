@@ -15,6 +15,14 @@ const mocks = vi.hoisted(() => ({
     userFindOneAndUpdate: vi.fn()
 }));
 
+// loyalty points have their own tests (loyaltyService.test.js); here they pass the price through unchanged
+vi.mock('../services/loyaltyService.js', () => ({
+    applyMemberPoints: vi.fn(async (userId, pricing) => ({ ...pricing, pointsRedeemed: 0, pointsDiscount: 0 })),
+    getPointsBalance: vi.fn(async () => 0),
+    redeemCheckoutPoints: vi.fn(async () => 0),
+    awardRentalPoints: vi.fn(async () => 0),
+    returnRedeemedPoints: vi.fn(async () => 0),
+}));
 vi.mock('mongoose', () => ({
     default: {
         startSession: mocks.startSession

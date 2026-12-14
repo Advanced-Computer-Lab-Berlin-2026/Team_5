@@ -1,0 +1,10 @@
+[[redirects]]
+  from = "/api/*"
+  to = "https://p01--shareshed-backend--8497gkttj857.code.run/api/:splat"
+  status = 200
+  signed = "NETLIFY_PROXY_SECRET"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

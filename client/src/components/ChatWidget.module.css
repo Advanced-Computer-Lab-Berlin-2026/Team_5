@@ -1,0 +1,34 @@
+/* pinned to the bottom-right corner */
+.widget { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); }
+/* sits after the page content, as tall as the robot button, so nothing at the bottom stays hidden under it */
+.spacer { flex: none; height: 5.5rem; }
+/* the robot button: a round badge with an amber ring that floats gently. White on light pages, dark on dark pages */
+.toggle { display: inline-flex; align-items: center; justify-content: center; width: 4.25rem; height: 4.25rem; padding: 0; border: 2px solid var(--color-amber); border-radius: 50%; background: var(--color-surface); box-shadow: 0 14px 30px -14px rgb(0 0 0 / 35%), 0 0 16px -6px rgb(243 163 72 / 60%); animation: float 3.2s ease-in-out infinite; transition: transform var(--duration-fast), box-shadow var(--duration-fast); }
+.toggle:hover { transform: scale(1.06); box-shadow: 0 14px 30px -14px rgb(0 0 0 / 35%), 0 0 22px -2px rgb(243 163 72 / 70%); }
+@keyframes float { 50% { translate: 0 -4px; } }
+/* robot parts, in the site's fixed brand colors so the robot itself reads well on both badges */
+.shell { fill: var(--color-porcelain); stroke: var(--color-black); stroke-width: 1.5; }
+.accent { fill: var(--color-amber); }
+.visor { fill: var(--color-gray-900); }
+.glow { fill: var(--color-amber); }
+.sparkle { fill: var(--color-white); }
+.shine { fill: none; stroke: var(--color-white); stroke-width: 3; stroke-linecap: round; opacity: 0.8; }
+.smile { fill: none; stroke: var(--color-amber); stroke-width: 2; stroke-linecap: round; }
+.eye { animation: blink 4.5s infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.15); } }
+/* a sharp square panel, like the notification dropdown */
+.panel { display: flex; flex-direction: column; width: min(22rem, calc(100vw - 2rem)); max-height: min(32rem, calc(100vh - 9rem)); border: var(--border); background: var(--color-surface); color: var(--color-text); box-shadow: 0 14px 30px -14px rgb(0 0 0 / 40%); animation: rise 140ms ease-out; transform-origin: bottom right; }
+@keyframes rise { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+.header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--border-muted); }
+.header h2 { flex: 1; font-size: var(--font-size-base); }
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; border: 2px solid var(--color-amber); border-radius: 50%; background: var(--color-surface); }
+.close { display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; border: 0; background: transparent; color: inherit; }
+.close:hover { background: var(--color-surface-subtle); }
+.messages { flex: 1; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); overflow-y: auto; }
+.hint { color: var(--color-text-muted); font-size: var(--font-size-small); }
+.user, .bot { max-width: 85%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font-size: var(--font-size-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+.user { align-self: flex-end; background: var(--color-inverse-background); color: var(--color-inverse-text); }
+.bot { align-self: flex-start; background: var(--color-surface-subtle); border-inline-start: 3px solid var(--color-amber); }
+.form { padding: var(--space-3); border-top: var(--border-muted); }
+.row { display: flex; gap: var(--space-2); }
+@media (prefers-reduced-motion: reduce) { .panel, .toggle, .eye { animation: none; } }

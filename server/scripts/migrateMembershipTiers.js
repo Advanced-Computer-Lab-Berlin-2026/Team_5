@@ -16,6 +16,15 @@ try {
         );
         console.log(tier, field, result.modifiedCount ? 'corrected' : 'no legacy value found');
     }
+    // loyalty points: tiers created before pointsMultiplier existed get their value once
+    const multipliers = { Basic: 1, Plus: 1.25, Premium: 1.5 };
+    for (const [tier, pointsMultiplier] of Object.entries(multipliers)) {
+        const result = await MembershipTier.updateOne(
+            { tier, pointsMultiplier: { $exists: false } },
+            { $set: { pointsMultiplier } }
+        );
+        console.log(tier, 'pointsMultiplier', result.modifiedCount ? 'added' : 'already set');
+    }
 } catch (error) {
     console.error('Membership tier migration failed:', error.message);
     process.exitCode = 1;

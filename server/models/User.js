@@ -62,6 +62,12 @@ const userSchema = new mongoose.Schema(
       renewalDate: { type: Date }, // when the membership renews or ends; set to startDate + 1 year if missing
     },
 
+    // ---- group: loyalty points (members only) ----
+    // a running total of the PointsTransaction rows, kept here so it is quick to read. Unlike wallet it can never go below 0
+    loyalty: {
+      points: { type: Number, default: 0, min: 0, validate: Number.isInteger },
+    },
+
     // ---- lists and links ----
     wishlist: [{ type: String, ref: "Item" }],
     borrow_list: [

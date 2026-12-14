@@ -14,7 +14,7 @@ import.meta.url is used to get the current module's URL, which is then used to c
 
 dotenv.config({ path: fileURLToPath(new URL("../../.env", import.meta.url)) });
 
-const PORT = process.env.BACKEND_PORT;
+const PORT = process.env.PORT || process.env.BACKEND_PORT;
 if (!PORT) {
   console.error("Error: BACKEND_PORT is not defined in the .env file.");
   process.exit(1);
@@ -70,8 +70,8 @@ const NOTIFY_SMTP_USER = process.env.NOTIFY_SMTP_USER;
 const NOTIFY_SMTP_PASS = process.env.NOTIFY_SMTP_PASS;
 
 // where the React app runs. Used for links the server builds, e.g. the item QR labels.
-// Defaults to the Vite dev client (port 5173); set it to the deployed site so phones can open the links.
-const CLIENT_URL = (process.env.CLIENT_URL || "http://localhost:5173").replace(/\/+$/, "");
+const PRODUCTION_FRONTEND = NODE_ENV === "production" ? process.env.FRONTEND_URL?.split(",")[0].trim() : undefined;
+const CLIENT_URL = (process.env.CLIENT_URL || PRODUCTION_FRONTEND || "http://localhost:5173").replace(/\/+$/, "");
 
 export const env = {
   backendPort: PORT,
@@ -85,5 +85,9 @@ export const env = {
   notifySmtpPass: NOTIFY_SMTP_PASS,
   stripeSecretKey: STRIPE_SECRET_KEY,
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
-  clientUrl: CLIENT_URL
+  clientUrl: CLIENT_URL,
+  // the help chatbot uses Google Gemini; without a key the chat answers that it is unavailable
+  geminiApiKey: process.env.GEMINI_API_KEY,
+  // flash-lite: answers in about half a second and its free plan allows many more questions per minute than full Flash
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
 };

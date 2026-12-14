@@ -11,9 +11,18 @@ import { Payment } from '../models/Payment.js';
 import { DamageReport } from '../models/DamageReport.js';
 import { uploadItemPhoto, deleteItemPhoto } from '../services/itemPhotoStorage.js';
 import { rewardReferralIfEligible } from '../services/referralService.js';
+import { awardRentalPoints, returnRedeemedPoints } from '../services/loyaltyService.js';
 import { notify, notifyReservationConfirmed, notifyReservationRejected, notifyWishlistItemAvailable } from '../services/notificationService.js';
 import { chargeLateFeeForReturn } from '../services/lateFeeService.js';
 import { decideExtension, getPendingExtensions, requestExtension } from '../services/extensionService.js';
+// loyalty points have their own tests (loyaltyService.test.js); here they pass the price through unchanged
+vi.mock('../services/loyaltyService.js', () => ({
+    applyMemberPoints: vi.fn(async (userId, pricing) => ({ ...pricing, pointsRedeemed: 0, pointsDiscount: 0 })),
+    getPointsBalance: vi.fn(async () => 0),
+    redeemCheckoutPoints: vi.fn(async () => 0),
+    awardRentalPoints: vi.fn(async () => 0),
+    returnRedeemedPoints: vi.fn(async () => 0),
+}));
 vi.mock('../models/User.js', () => ({
     User: { findById: vi.fn(), updateOne: vi.fn() }
 }));
@@ -209,6 +218,7 @@ describe('PATCH /api/lender/reservations/:id/reject', () => {
         expect(notifyReservationRejected).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({ _id: 'RES-1', status: 'rejected' }), 100
         );
+        expect(returnRedeemedPoints).toHaveBeenCalledExactlyOnceWith('RES-1', session);
         expect(session.endSession).toHaveBeenCalled();
     });
 
@@ -351,8 +361,28 @@ describe('PATCH /api/lender/reservations/:id/return', () => {
         expect(notify).toHaveBeenCalledWith('borrower1', expect.objectContaining({
             message: expect.stringContaining('deposit of 100'),
         }));
+        expect(awardRentalPoints).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ _id: 'RES-1', status: 'completed' }), session);
         expect(notifyWishlistItemAvailable).toHaveBeenCalledWith('ITM-1');
         expect(session.endSession).toHaveBeenCalled();
+    });
+
+    it('tells the borrower how many loyalty points the return earned', async () => {
+        const cookie = asLender();
+        setupSession();
+        vi.spyOn(Reservation, 'findById').mockResolvedValue(mockReservation({ status: 'active' }));
+        vi.spyOn(Reservation, 'findOneAndUpdate').mockResolvedValue(mockReservation({
+            status: 'completed', handover: { returnedAt: new Date(), returnCondition: 'good' }
+        }));
+        User.updateOne.mockResolvedValue({});
+        vi.spyOn(Payment, 'create').mockResolvedValue([{}]);
+        awardRentalPoints.mockResolvedValueOnce(80);
+
+        const res = await request(app).patch(url).set('Origin', ORIGIN).set('Cookie', cookie);
+
+        expect(res.status).toBe(200);
+        expect(notify).toHaveBeenCalledWith('borrower1', expect.objectContaining({
+            message: expect.stringContaining('You earned 80 loyalty points.'),
+        }));
     });
 
     it('keeps late-fee handling for direct returns without refunding the uncollected deposit', async () => {
@@ -648,6 +678,7 @@ describe('POST /api/lender/reservations/:id/damage', () => {
         expect(User.updateOne).not.toHaveBeenCalled();
         expect(pay).not.toHaveBeenCalled();
         expect(rewardReferralIfEligible).toHaveBeenCalledExactlyOnceWith('borrower1', 'RES-1', session);
+        expect(awardRentalPoints).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ _id: 'RES-1' }), session);
         expect(session.endSession).toHaveBeenCalled();
     });
 
