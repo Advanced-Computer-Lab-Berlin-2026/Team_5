@@ -69,6 +69,10 @@ if (!STRIPE_SECRET_KEY || !STRIPE_SECRET_KEY.startsWith("sk_test_")) {
 const NOTIFY_SMTP_USER = process.env.NOTIFY_SMTP_USER;
 const NOTIFY_SMTP_PASS = process.env.NOTIFY_SMTP_PASS;
 
+// where the React app runs. Used for links the server builds, e.g. the item QR labels.
+const PRODUCTION_FRONTEND = NODE_ENV === "production" ? process.env.FRONTEND_URL?.split(",")[0].trim() : undefined;
+const CLIENT_URL = (process.env.CLIENT_URL || PRODUCTION_FRONTEND || "http://localhost:5173").replace(/\/+$/, "");
+
 export const env = {
   backendPort: PORT,
   jwtSecret: JWT_SECRET,
@@ -81,6 +85,7 @@ export const env = {
   notifySmtpPass: NOTIFY_SMTP_PASS,
   stripeSecretKey: STRIPE_SECRET_KEY,
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+  clientUrl: CLIENT_URL,
   // the help chatbot uses Google Gemini; without a key the chat answers that it is unavailable
   geminiApiKey: process.env.GEMINI_API_KEY,
   // flash-lite: answers in about half a second and its free plan allows many more questions per minute than full Flash

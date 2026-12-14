@@ -1,4 +1,4 @@
-import { request } from './client.js';
+import { download, getBlob, request } from './client.js';
 
 const BASE = '/api/lender/items';
 
@@ -27,6 +27,18 @@ export function uploadManual(id, file) {
     form.append('manual', file);
     return request(`${BASE}/${encodeURIComponent(id)}/manual`, { method: 'PUT', body: form });
 }
+
+// QR label for one of the lender's items, as a PNG Blob. Scanning it opens /lender/items/:id/return.
+export const getItemQrCode = (id) => getBlob(`${BASE}/${encodeURIComponent(id)}/qr`);
+
+export const downloadItemQrCode = (id) =>
+    download(`${BASE}/${encodeURIComponent(id)}/qr`, { filename: `shareshed-${id}.png` });
+
+// the reservation currently out for the item, for the scanned label's page:
+// { item: { _id, name, photos }, reservation: { _id, status, startDate, endDate, borrower, depositAmount, overdue } }
+// 404 when the item isn't borrowed right now
+export const getItemActiveReservation = (id) =>
+    request(`${BASE}/${encodeURIComponent(id)}/active-reservation`);
 
 // totals for the lender's own items: { dashboard: { listedItems, itemsLent, totalDepositsCollected, damageIncidents, damageIncidentRate } }
 export const getLenderDashboard = () => request('/api/lender/dashboard');

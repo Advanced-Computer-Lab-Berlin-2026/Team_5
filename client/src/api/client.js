@@ -116,12 +116,17 @@ export async function requestText(path, { method = 'POST', body, onText }) {
     }
 }
 
-// Fetches a file (CSV or PDF) and hands it to the browser as a download.
-export async function download(path, { query, filename } = {}) {
+// Fetches a file (an image, CSV or PDF) as a Blob, refreshing the session once if the access cookie lapsed.
+export async function getBlob(path, { query } = {}) {
     let response = await send(path, { method: 'GET', query });
     if (response.status === 401 && await refreshSession()) response = await send(path, { method: 'GET', query });
     if (!response.ok) throw toError(response, await readBody(response));
-    const url = URL.createObjectURL(await response.blob());
+    return response.blob();
+}
+
+// Fetches a file (CSV or PDF) and hands it to the browser as a download.
+export async function download(path, { query, filename } = {}) {
+    const url = URL.createObjectURL(await getBlob(path, { query }));
     const link = document.createElement('a');
     link.href = url;
     link.download = filename ?? 'download';

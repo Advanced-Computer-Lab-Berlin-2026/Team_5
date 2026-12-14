@@ -36,3 +36,4 @@ export { ReportDialog } from './ReportDialog.jsx';
 export { UserReviewsDialog } from './UserReviewsDialog.jsx';
 export { DateRangeField } from './DateRangeField.jsx';
 export { DateField } from './DateField.jsx';
+export { QrLabelDialog } from './QrLabelDialog.jsx';

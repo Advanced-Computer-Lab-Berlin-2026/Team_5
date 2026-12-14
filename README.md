@@ -37,6 +37,9 @@ Keep secrets in `.env` and out of Git. Update `.env.sample` with placeholders wh
 | `RETURN_REMINDER_CRON` | Optional cron expression for the return-reminder job (default `0 9 * * *`, 09:00 Europe/Berlin). |
 | `RENEWAL_REMINDER_CRON` | Optional cron expression for the membership renewal-reminder job (default `0 9 * * *`, 09:00 Europe/Berlin). |
 | `ENABLE_JOBS` | Optional; set to `false` to disable in-process cron jobs. Jobs never start when `NODE_ENV=test`. |
+| `CLIENT_URL` | Optional React client address for server-generated links such as QR labels. Defaults to the first `FRONTEND_URL` origin in production when configured, or `http://localhost:5173` otherwise. Set it to your machine's LAN address when scanning labels from a phone during development. |
+| `FRONTEND_URL` | Comma-separated trusted frontend origins for production API writes. |
+| `NETLIFY_PROXY_SECRET` | Shared runtime secret for signed Netlify proxy requests. Configure the same value on Netlify and Northflank for production client-IP rate limiting. |
 | `GEMINI_API_KEY` | Optional. Google Gemini API key for the help chatbot; create one for free at https://aistudio.google.com/apikey. Without it the rest of the site works and the chat says the assistant is unavailable. |
 | `GEMINI_MODEL` | Optional. Gemini model for the help chatbot, default `gemini-3.5-flash-lite` (fast, with a higher free limit than the full Flash models). |
 
@@ -67,9 +70,8 @@ untrusted origins return 403 before the controller runs, even with valid auth
 cookies. GET, HEAD, and OPTIONS bypass this check; GET and HEAD handlers must
 never change data. Protected read routes still need `requireAuth`.
 
-The trusted origin is currently hardcoded to `http://localhost:3000` in
-`server/middleware/authSecurity.js`; update it for the actual frontend before
-deployment. There is currently no `AUTH_ALLOWED_ORIGINS` environment setting.
+The trusted origin is `http://localhost:3000` in local development. In
+production, the allowed origins are read from `FRONTEND_URL`.
 Postman and command-line clients must explicitly send the Origin header on
 unsafe requests. Browsers supply it automatically. This check does not enable
 CORS, authenticate users, or replace ownership checks. Keep auth cookies
@@ -80,9 +82,8 @@ registration 10 per 15 minutes, and the three password reset endpoints share
 10 per 15 minutes. Refresh allows 60 requests per minute and logout 30 per
 minute. Exceeding a budget returns 429 with `Retry-After`. These limits use an
 in-memory store for a single server process; multiple instances need a shared
-store. Behind a reverse proxy, configure Express `trust proxy` for the actual
-trusted proxy addresses before deployment so requests are counted by client IP.
-Do not blindly trust arbitrary forwarded headers.
+store. In production, a verified Netlify proxy signature allows the limiter to
+use Netlify's client IP header. Other requests use their socket peer's IP.
 
 Only one concurrent refresh can rotate a token. A rejected refresh returns 401
 without clearing cookies, preserving the winning request's cookies. Browser
@@ -159,6 +160,8 @@ chat, and item manuals are documented in the same table.
 | `GET /api/support-tickets` | Member only | Lists the signed-in member's tickets, statuses, and message history. |
 | `GET /api/admin/support-tickets` | Admin only; optional `status` (`in-progress`, `resolved`, or `all`) | Lists tickets with member details; defaults to all statuses. |
 | `POST /api/admin/support-tickets/:id/respond` | Admin only; `message`, optional `resolve` boolean | Adds an admin reply and optionally resolves the ticket in the same request. Resolved tickets cannot receive further replies. |
+| `GET /api/lender/items/:id/qr` | None; verified lender only; owner of the item | Returns a PNG QR label (`image/png`) to print and stick on the item. Scanning it opens the client page `CLIENT_URL/lender/items/:id/return`. Works for archived items too. `404` for a missing or malformed item id; `403` for another lender's item. |
+| `GET /api/lender/items/:id/active-reservation` | None; verified lender only; owner of the item | Returns `{ item: { _id, name, photos }, reservation: { _id, status, startDate, endDate, borrower, depositAmount, overdue } }` for the item's `active` reservation, for the scanned label's confirm-return page. Confirm with `PATCH /api/lender/reservations/:id/return` or report damage with `POST /api/lender/reservations/:id/damage`. `404` if the item is missing or not currently borrowed; `403` for another lender's item. |
 | `GET /api/lender/reservations` | None; verified lender only | Lists the lender's pending requests with item and borrower details. |
 | `PATCH /api/lender/reservations/:id/approve` | None; verified lender only | Changes a pending request to `upcoming` and notifies the borrower. |
 | `PATCH /api/lender/reservations/:id/reject` | None; verified lender only | Changes a pending request to `rejected`, freeing its dates, and credits the deposit to the borrower's wallet. |
