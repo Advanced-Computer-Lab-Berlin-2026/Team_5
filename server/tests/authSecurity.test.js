@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createAuthLimiter, requireTrustedOrigin } from '../middleware/authSecurity.js';
 import app from '../app.js';
@@ -95,4 +96,109 @@ it('limits repeated requests, ignores spoofed forwarding headers, and recovers a
     } finally {
         vi.restoreAllMocks();
     }
+});
+
+describe('Netlify proxy rate limiting', () => {
+    const secret = 'netlify-proxy-test-only';
+    const clientIp = '192.0.2.1';
+
+    function proxyClaims() {
+        return {
+            exp: Math.floor(Date.now() / 1000) + 60,
+            iss: 'netlify',
+            netlify_id: '290da0db-06ca-4506-82db-7b62a35f3cfc',
+            deploy_context: 'production',
+            site_url: 'https://shareshed.netlify.app'
+        };
+    }
+
+    function sign(claims = proxyClaims(), key = secret, algorithm = 'HS256') {
+        return jwt.sign(claims, key, { algorithm, noTimestamp: true });
+    }
+
+    function limitedApp() {
+        const app = express();
+        app.post('/', createAuthLimiter(1), (req, res) => res.sendStatus(204));
+        return app;
+    }
+
+    function proxyRequest(app, ip, signature = sign()) {
+        const pending = request(app).post('/').set('X-Nf-Sign', signature);
+        if (ip !== undefined) pending.set('X-Nf-Client-Connection-Ip', ip);
+        return pending;
+    }
+
+    beforeEach(() => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('NETLIFY_PROXY_SECRET', secret);
+    });
+
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('uses separate buckets for the socket and each verified client', async () => {
+        const app = limitedApp();
+        expect((await request(app).post('/')).status).toBe(204);
+        expect((await proxyRequest(app, clientIp)).status).toBe(204);
+        expect((await proxyRequest(app, clientIp).set('X-Forwarded-For', '192.0.2.3')).status).toBe(429);
+        expect((await proxyRequest(app, '192.0.2.2')).status).toBe(204);
+    });
+
+    it.each([
+        ['malformed token', () => 'invalid'],
+        ['different secret', () => sign(proxyClaims(), 'different-test-only-secret')],
+        ['wrong algorithm', () => sign(proxyClaims(), secret, 'HS384')],
+        ['expired token', () => sign({ ...proxyClaims(), exp: 1 })],
+        ['missing expiration', () => {
+            const claims = proxyClaims();
+            delete claims.exp;
+            return sign(claims);
+        }],
+        ['wrong issuer', () => sign({ ...proxyClaims(), iss: 'other' })],
+        ['wrong site ID', () => sign({ ...proxyClaims(), netlify_id: 'other-site' })],
+        ['wrong site URL', () => sign({ ...proxyClaims(), site_url: 'https://other.netlify.app' })],
+        ['wrong deploy context', () => sign({ ...proxyClaims(), deploy_context: 'deploy-preview' })]
+    ])('uses the socket bucket for a %s', async (_label, signature) => {
+        const app = limitedApp();
+        expect((await request(app).post('/')).status).toBe(204);
+        expect((await proxyRequest(app, clientIp, signature())).status).toBe(429);
+    });
+
+    it('ignores forwarding headers on unsigned requests', async () => {
+        const app = limitedApp();
+        const directRequest = () => request(app).post('/')
+            .set('X-Nf-Client-Connection-Ip', clientIp)
+            .set('X-Forwarded-For', '192.0.2.2')
+            .set('Forwarded', 'for=192.0.2.3');
+        expect((await directRequest()).status).toBe(204);
+        expect((await request(app).post('/')).status).toBe(429);
+        expect((await proxyRequest(app, clientIp)).status).toBe(204);
+    });
+
+    it.each([undefined, 'not-an-ip', '192.0.2.1:123', '192.0.2.1, 192.0.2.2', 'fe80::1%eth0'])(
+        'uses the socket bucket for an invalid or absent client IP (%s)', async ip => {
+            const app = limitedApp();
+            expect((await request(app).post('/')).status).toBe(204);
+            expect((await proxyRequest(app, ip)).status).toBe(429);
+        });
+
+    it('groups verified IPv6 clients by /56', async () => {
+        const app = limitedApp();
+        expect((await proxyRequest(app, '2001:db8:abcd:1200::1')).status).toBe(204);
+        expect((await proxyRequest(app, '2001:0db8:abcd:12ff::2')).status).toBe(429);
+        expect((await proxyRequest(app, '2001:db8:abcd:1300::1')).status).toBe(204);
+    });
+
+    it('uses the socket bucket when the production secret is absent', async () => {
+        vi.stubEnv('NETLIFY_PROXY_SECRET', undefined);
+        const app = limitedApp();
+        expect((await request(app).post('/')).status).toBe(204);
+        expect((await proxyRequest(app, clientIp)).status).toBe(429);
+    });
+
+    it.each(['development', 'test'])('ignores signed proxy headers in %s', async mode => {
+        vi.stubEnv('NODE_ENV', mode);
+        const app = limitedApp();
+        expect((await request(app).post('/')).status).toBe(204);
+        expect((await proxyRequest(app, clientIp)).status).toBe(429);
+    });
 });
