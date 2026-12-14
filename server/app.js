@@ -51,9 +51,21 @@ app.use('/api', csrfProtection);
 app.use(express.json());
 
 
-app.get('/api/health', (req, res) =>
-  res.status(200).json({ status : "ok" })
-);
+app.get('/api/health', (req, res) => {
+  if (process.env.NODE_ENV === 'production' && req.method === 'GET' && req.get('X-Proxy-Diagnostic') === '1') {
+    console.info(JSON.stringify({
+      remoteAddress: req.socket.remoteAddress,
+      ip: req.ip,
+      ips: req.ips,
+      'X-Forwarded-For': req.get('X-Forwarded-For') ?? null,
+      'X-Envoy-External-Address': req.get('X-Envoy-External-Address') ?? null,
+      'X-Nf-Client-Connection-Ip': req.get('X-Nf-Client-Connection-Ip') ?? null,
+      'X-Forwarded-Host': req.get('X-Forwarded-Host') ?? null,
+      'X-Forwarded-Proto': req.get('X-Forwarded-Proto') ?? null
+    }));
+  }
+  res.status(200).json({ status : "ok" });
+});
 
 
 app.use('/api/admin', adminRoutes);
