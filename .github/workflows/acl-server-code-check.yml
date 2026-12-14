@@ -50,3 +50,147 @@ jobs:
         with:
           name: coverage-report
           path: server/coverage
+
+          
+  deploy-production:
+    name: Deploy ShareShed
+    needs: acl-code-check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    permissions:
+      contents: read
+
+    concurrency:
+      group: shareshed-production
+      cancel-in-progress: false
+
+    env:
+      NORTHFLANK_API_URL: https://api.northflank.com/v1/projects/default/services
+      BACKEND_URL: https://p01--shareshed-backend--8497gkttj857.code.run
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Verify latest main commit
+        run: |
+          LATEST=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$LATEST" != "$GITHUB_SHA" ]; then
+            echo "This commit is no longer the latest on main."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: client
+        env:
+          VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.VITE_STRIPE_PUBLISHABLE_KEY }}
+        run: |
+          test -n "$VITE_STRIPE_PUBLISHABLE_KEY"
+          npm run build
+          test -f dist/_redirects
+
+      - name: Install Netlify CLI
+        run: npm install -g netlify-cli@27.17.0
+
+      - name: Define Docker image version
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          IMAGE="${DOCKERHUB_USERNAME}/shareshed-backend:${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Build Docker image
+        run: docker build -t "$IMAGE" ./server
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login \
+            -u "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Push Docker image
+        run: docker push "$IMAGE"
+
+      - name: Deploy backend to Northflank
+        env:
+          NORTHFLANK_API_TOKEN: ${{ secrets.NORTHFLANK_API_TOKEN }}
+        run: |
+          PAYLOAD=$(jq -n --arg image "$IMAGE" '{
+            deployment: {
+              instances: 1,
+              external: {
+                imagePath: $image,
+                credentials: "shareshed-dockerhub"
+              }
+            }
+          }')
+
+          curl --fail --silent --show-error \
+            --request PATCH \
+            --header "Authorization: Bearer $NORTHFLANK_API_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data "$PAYLOAD" \
+            "$NORTHFLANK_API_URL/deployment/shareshed-backend" \
+            --output /dev/null
+
+      - name: Wait for backend deployment
+        env:
+          NORTHFLANK_API_TOKEN: ${{ secrets.NORTHFLANK_API_TOKEN }}
+        run: |
+          sleep 10
+
+          for i in $(seq 1 60); do
+            RESPONSE=$(curl --fail --silent --show-error \
+              --header "Authorization: Bearer $NORTHFLANK_API_TOKEN" \
+              "$NORTHFLANK_API_URL/shareshed-backend")
+
+            STATUS=$(echo "$RESPONSE" | jq -r '.data.status.deployment.status')
+            DEPLOYED=$(echo "$RESPONSE" | jq -r '.data.deployment.external.imagePath')
+
+            echo "Deployment status: $STATUS"
+
+            if [ "$STATUS" = "COMPLETED" ] && [ "${DEPLOYED#docker.io/}" = "$IMAGE" ]; then
+              exit 0
+            fi
+
+            if [ "$STATUS" = "FAILED" ]; then
+              exit 1
+            fi
+
+            sleep 10
+          done
+
+          echo "Backend deployment timed out."
+          exit 1
+
+      - name: Verify backend health
+        run: |
+          curl --fail --silent --show-error \
+            --retry 5 --retry-all-errors --retry-delay 5 \
+            "$BACKEND_URL/api/health" |
+            jq -e '.status == "ok"'
+
+      - name: Deploy frontend to Netlify
+        working-directory: client
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          netlify deploy --prod --dir=dist --no-build
+
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout
